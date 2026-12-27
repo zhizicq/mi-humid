@@ -1,0 +1,28 @@
+# 统一行尾：仓库内一律 LF；检出按平台自动转换
+* text=auto eol=lf
+
+# 明确文本类型
+*.sh   text eol=lf
+*.c    text eol=lf
+*.h    text eol=lf
+*.js   text eol=lf
+*.mjs  text eol=lf
+*.json text eol=lf
+*.md   text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.ps1  text eol=lf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+
+# 二进制：永不参与文本 diff / 行尾转换
+*.mips   binary
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.pdf    binary
+*.zip    binary
+*.exe    binary
+*.dll    binary
+*.map    binary
+gw3-btproxy binary
