@@ -11,7 +11,7 @@
 - **控制策略**：`rh<55→3`、`55–60→2`、`60–63 保持`、`≥63→0`（2026-12-28 用户改策略；回差 downHyst=2 + 台阶式，见 `config.control`）
 - **当前部署位置的 RSSI = -85 dBm（临界）**，8 轮 **2 成 6 败** → **建议挪近到 -70 以内，或加 USB 蓝牙延长线**
 - **已知约束**：设备同一时刻只接受**一个** BLE 连接；信号 ≤-80 时**概率性建链失败**
-- **详细结论与证据**：见 [`FINAL-REPORT.md`](FINAL-REPORT.md)；**协议与排障**：见 [`ble/capture/pull-report-4.md`](ble/capture/pull-report-4.md)
+- **详细结论与证据**：见 [`FINAL-REPORT.md`](../FINAL-REPORT.md)；**协议与排障**：见 `ble/capture/pull-report-4.md`（抓包笔记，未随仓库发布）
 
 Node v22 直连设备，**零第三方依赖**，完全不碰手机、不 root。
 一台机器每 5 分钟跑一轮：读空调相对湿度 → 回差判定 → （必要时）开关加湿器 → 落状态和日志。
