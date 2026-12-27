@@ -1,0 +1,90 @@
+# esphome-capture: gateway btproxy raw advertisements
+# ip=192.168.3.34 seconds=110 targets=a4c1381ac573,ffff7b021cf2
+# started 2026-12-27T14:25:42.138Z
+# format: <elapsed_ms> <mac> rssi=<dbm> addrType=<n> data=<hex>
+  2273 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059873c51a38c1a4d6f5127c5ffc0000ef8075b7
+  4473 A4:C1:38:1A:C5:73 rssi=-51 addrType=0 data=0201061a1695fe58585b059873c51a38c1a4d6f5127c5ffc0000ef8075b7
+  6773 A4:C1:38:1A:C5:73 rssi=-66 addrType=0 data=0201061a1695fe58585b059873c51a38c1a4d6f5127c5ffc0000ef8075b7
+ 11173 A4:C1:38:1A:C5:73 rssi=-54 addrType=0 data=0201061a1695fe58585b059873c51a38c1a4d6f5127c5ffc0000ef8075b7
+ 13273 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059873c51a38c1a4d6f5127c5ffc0000ef8075b7
+ 17774 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059873c51a38c1a4d6f5127c5ffc0000ef8075b7
+ 22279 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 28773 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 35773 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 38073 A4:C1:38:1A:C5:73 rssi=-65 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 47673 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 53973 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 56169 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 58264 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 60674 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 65071 A4:C1:38:1A:C5:73 rssi=-65 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 78474 A4:C1:38:1A:C5:73 rssi=-65 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 80563 A4:C1:38:1A:C5:73 rssi=-54 addrType=0 data=0201061a1695fe58585b059973c51a38c1a4044fe9e80ffc0000a70030d8
+ 82884 A4:C1:38:1A:C5:73 rssi=-55 addrType=0 data=0201061a1695fe58585b059a73c51a38c1a428036adc85fc000000203384
+ 87364 A4:C1:38:1A:C5:73 rssi=-54 addrType=0 data=0201061a1695fe58585b059a73c51a38c1a428036adc85fc000000203384
+ 97863 A4:C1:38:1A:C5:73 rssi=-54 addrType=0 data=0201061a1695fe58585b059a73c51a38c1a428036adc85fc000000203384
+
+# counts (all MACs):
+#   52:32:F6:89:D8:8D  n=571
+#   1F:53:64:A7:9B:F9  n=569
+#   65:B0:F9:48:30:8A  n=475
+#   79:F7:FF:57:D3:AB  n=251
+#   74:0F:03:8A:01:AC  n=196
+#   D4:8A:3B:AE:85:8F  n=177
+#   24:59:E5:19:B5:79  n=165
+#   B8:0B:DA:0C:FE:37  n=113
+#   8C:3F:44:39:E5:C1  n=64
+#   75:40:49:91:94:A5  n=53
+#   72:11:97:83:01:B0  n=48
+#   FB:30:43:18:86:CC  n=23
+#   A4:C1:38:1A:C5:73  n=21  <-- target
+#   62:A4:77:DF:C8:8C  n=11
+#   D3:56:DE:3D:6B:32  n=9
+#   CE:41:70:50:4B:0F  n=8
+#   7E:F6:60:FD:AC:DD  n=6
+#   60:0E:D2:17:75:9C  n=5
+#   62:BF:97:0A:75:F2  n=5
+#   FC:70:2E:62:BB:FD  n=5
+#   C0:00:00:0E:F3:7F  n=3
+#   77:CF:DE:7E:A1:1E  n=2
+#   4A:25:D9:ED:F6:D9  n=2
+#   C3:13:48:3F:ED:49  n=2
+#   E6:67:81:A5:BE:B9  n=2
+#   74:E9:D8:66:1D:01  n=1
+
+# ============================================================
+# 解析（ble-probe, 2026-12-27）
+# 设备: A4:C1:38:1A:C5:73  miaomiaoce.sensor_ht.t2 (温湿度计)  - 110s 内 21 条广播, 3 个不同 frame_counter
+# 每条 data = 020106 (flags AD) + 1a 16 95 fe (AD: type 0x16, UUID 0xFE95 LE) + 23B service data
+# service data 布局 (23B):
+#   [0..1] frame_control (u16 LE) = 0x5858
+#   [2..3] product_id    (u16 LE) = 0x055B
+#   [4]    frame_counter = 0x98 / 0x99 / 0x9A
+#   [5..10] MAC (little-endian)  = 73 C5 1A 38 C1 A4  -> A4:C1:38:1A:C5:73
+#   [11..15] encrypted object payload (5B)   <- 密文
+#   [16..18] payload counter / random (3B)   = FC 00 00 (三帧相同)
+#   [19..22] MIC / tag (4B)
+#
+# frame_control = 0x5858 位解码:
+#   bit3 isEncrypted=1   bit4 MAC=1   bit5 Capability=0   bit6 Object=1
+#   bit7 Mesh=0   bit8 registered=0   bit9 solicited=0
+#   bits10-11 auth=2   bits12-15 version=5
+# => MiBeacon v5, 加密=是 (需要 bindkey), 带 MAC 与 Object, 无 capability
+#
+# 三帧（不同 frame_counter）:
+#   cnt=0x98  ciphertext(5B)=D6F5127C5F  counter3=FC0000  tag=EF8075B7
+#   cnt=0x99  ciphertext(5B)=044FE9E80F  counter3=FC0000  tag=A70030D8
+#   cnt=0x9A  ciphertext(5B)=28036ADC85  counter3=FC0000  tag=00203384
+#
+# 解密参考 (ESPHome xiaomi_ble.cpp decrypt_xiaomi_payload, 与本帧完全吻合):
+#   key  = bindkey (16B; tokens.json 里 miaomiaoce.sensor_ht.t2 条目的 beaconkey, 32 hex)
+#   iv   = MAC_LE(6B = 73 C5 1A 38 C1 A4) + product_id_LE(2B = 5B 05) + frame_counter(1B)
+#          + payload_counter(3B = v[size-7..size-5])
+#   aad  = 0x11 (1 字节)
+#   tag  = 末尾 4 字节 (size-4..size-1)
+#   ct   = [11 .. size-5]  (即 5 字节 object 密文)
+#   AES-128-CCM 解密 → 明文 5B（很可能 = object id 2B + len 1B + value 2B）
+#
+# 广播频率: 110s 内 21 条, 间隔 2.1s ~ 13.4s, 平均 4.78s => ~12.6 条/分
+#   (同 frame_counter 会重复广播很多次, 去重后只 3 帧；三次递增 0x98→0x99→0x9A)
+# 被访者没有在明文里出现 0x1004/0x1006/0x100A —— 这些 object 全部在加密的 5B 密文内

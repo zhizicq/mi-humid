@@ -1,0 +1,12 @@
+﻿total adv lines 21 unique counters 3
+cnt=0x98 t=17774ms rssi=-55 fc=0x5858 pid=0x055B mac=A4:C1:38:1A:C5:73
+   bits: enc=1 mac=1 cap=0 obj=1 mesh=0 reg=0 solic=0 auth=2 ver=5
+   rest(12B)=D6F5127C5FFC0000EF8075B7
+cnt=0x99 t=80563ms rssi=-54 fc=0x5858 pid=0x055B mac=A4:C1:38:1A:C5:73
+   bits: enc=1 mac=1 cap=0 obj=1 mesh=0 reg=0 solic=0 auth=2 ver=5
+   rest(12B)=044FE9E80FFC0000A70030D8
+cnt=0x9a t=97863ms rssi=-54 fc=0x5858 pid=0x055B mac=A4:C1:38:1A:C5:73
+   bits: enc=1 mac=1 cap=0 obj=1 mesh=0 reg=0 solic=0 auth=2 ver=5
+   rest(12B)=28036ADC85FC000000203384
+interval ms: 2200,2300,4400,2100,4501,4505,6494,7000,2300,9600,6300,2196,2095,2410,4397,13403,2089,2321,4480,10499
+avg=4780ms  min=2089  max=13403  => 12.6/min

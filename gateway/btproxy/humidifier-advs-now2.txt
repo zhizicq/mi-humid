@@ -1,0 +1,23 @@
+# esphome-capture: gateway btproxy raw advertisements
+# ip=192.168.3.34 seconds=60 targets=ffff7b021cf2
+# started 2026-12-27T15:14:30.736Z
+# format: <elapsed_ms> <mac> rssi=<dbm> addrType=<n> data=<hex>
+ 27319 FF:FF:7B:02:1C:F2 rssi=-41 addrType=0 data=0201060e1695fe1059c17800f21c027bffff
+
+# counts (all MACs):
+#   18:9D:EC:21:05:06  n=338
+#   50:87:87:C5:3D:FF  n=324
+#   67:01:42:20:59:56  n=196
+#   60:B8:CB:91:DE:4D  n=134
+#   A4:C3:4E:5F:0C:F7  n=96
+#   7F:BC:D8:30:17:08  n=82
+#   D4:8A:3B:AE:85:8F  n=76
+#   54:E2:0E:D9:8D:40  n=37
+#   75:40:49:91:94:A5  n=37
+#   41:F5:21:E9:0A:FC  n=21
+#   72:11:97:83:01:B0  n=20
+#   A4:C1:38:1A:C5:73  n=17
+#   F4:07:5E:80:47:81  n=14
+#   E1:8B:F9:84:F9:D1  n=3
+#   CC:E0:96:D5:5B:E0  n=1
+#   FF:FF:7B:02:1C:F2  n=1  <-- target

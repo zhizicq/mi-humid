@@ -1,0 +1,19 @@
+﻿# humidctl.conf.example —— 复制为 humidctl.conf 后填入真实值（真实值绝不进版本库）
+serial=<SERIAL>
+sensor_mac=<SENSOR_MAC>
+sensor_bindkey=<SENSOR_BINDKEY>
+humidifier_mac=<HUMIDIFIER_MAC>
+humidifier_token=<HUMIDIFIER_TOKEN>
+rh_low=55
+rh_high=60
+rh_stop=63
+poll_sec=90
+log=/var/log/humidctl.log
+plug_ip=<PLUG_IP>
+plug_did=<PLUG_DID>
+plug_token=<PLUG_TOKEN>
+plug_siid=2
+plug_piid=1
+temp_off=27
+temp_on=25
+plug_gap_sec=60

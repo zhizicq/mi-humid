@@ -1,0 +1,12 @@
+{
+  "name": "mi-humid-ble-secure",
+  "version": "0.1.0",
+  "private": true,
+  "description": "mijia_ble_secure（Mi Service 2.x 增强型）Node 实现：HKDF/HMAC/AES-CCM + 19 步握手状态机 + stdio 传输",
+  "main": "auth.js",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "license": "UNLICENSED"
+}

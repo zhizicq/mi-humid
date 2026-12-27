@@ -1,0 +1,16 @@
+{
+  "name": "mi-humid",
+  "version": "1.0.0",
+  "private": true,
+  "description": "小米空调湿度 → 回差判定 → 开关 aivi 加湿器（Node/miio 直连，零第三方依赖）",
+  "main": "controller.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "once": "node controller.js --once --dry-run",
+    "diag": "node controller.js --diag"
+  },
+  "license": "UNLICENSED"
+}

@@ -1,0 +1,23 @@
+{
+  "_note": "miIO.info from 192.168.3.34 (lumi.gateway.mgl03), read-only probe 2026-12-27. token field masked.",
+  "life": 2777,
+  "model": "lumi.gateway.mgl03",
+  "token": "***MASKED(len=32)***",
+  "ipflag": 1,
+  "miio_ver": "0.1.0",
+  "uid": 2280013517,
+  "uptime": 2791,
+  "mac": "64:90:C1:78:DA:1B",
+  "fw_ver": "1.5.7_0001",
+  "hw_ver": "Linux",
+  "bootloader_ver": "c234755ad799a762088d2047c0de92dd",
+  "miio_client_ver": "4.5.3",
+  "VmPeak": 12624, "VmSize": 12624, "VmRSS": 1920, "MemFree": 18288,
+  "ap": {"ssid":"a3692602","bssid":"00:E0:21:AA:89:89","rssi":"-40","freq":2437},
+  "netif": {"localIp":"192.168.3.34","mask":"255.255.255.0","gw":"192.168.3.1"},
+  "miio_times": [2777, 13, 0, 2763],
+  "probes": {
+    "get_prop [power]": {"code": -9999, "message": "user ack timeout"},
+    "get_device_prop [mac]": {"code": -5015, "message": "device not found"}
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "_note": "read-only probe of 192.168.3.35 xiaomi.plug.04 (did 2278517622) 2026-12-28; token field masked",
+  "hello": { "did": 2278517622, "stamp": 310 },
+  "miIO.info": {
+    "life": 311, "model": "xiaomi.plug.04", "token": "***MASKED***",
+    "ipflag": 1, "fw_ver": "1.0.5_0038", "miio_ver": "0.1.0",
+    "hw_ver": "BL616-BL2", "chip_ver": 1, "mmfree": 62208,
+    "mac": "24:64:77:DA:02:CE", "wifi_fw_ver": "WifiVer.N/A",
+    "ap": { "ssid": "a3692602", "bssid": "00:E0:21:AA:89:89", "rssi": -44, "primary": 6 },
+    "netif": { "localIp": "192.168.3.35", "mask": "255.255.255.0", "gw": "192.168.3.1" },
+    "uid": 2280013517, "config_type": "app"
+  },
+  "get_properties": [
+    { "did": "", "siid": 2, "piid": 1, "code": 0, "value": true },
+    { "did": "", "siid": 2, "piid": 2, "code": 0, "value": 0 },
+    { "did": "", "siid": 2, "piid": 3, "code": 0, "value": 0 },
+    { "did": "", "siid": 11, "piid": 1, "code": 0, "value": 1215 },
+    { "did": "", "siid": 11, "piid": 2, "code": 0, "value": 1215 }
+  ]
+}

@@ -1,0 +1,161 @@
+{
+  "$comment": "mi_humid 控制器配置。这里不放 token：token 从 miio/tokens.json 或环境变量读（见 README「token 来源」）。",
+  "$docs": "属性坐标全部来自 t8 实测（miio/device-identify.md）与官方 miot-spec 实例（miio/raw/miot-spec-*.json），不要改猜别的名字。",
+  "ac": {
+    "label": "米家新风空调（1.5匹）",
+    "ip": "192.168.3.3",
+    "did": "407152163",
+    "model": "xiaomi.aircondition.c17",
+    "tokenEnv": "MI_TOKEN_AC",
+    "props": {
+      "humidity": {
+        "siid": 4,
+        "piid": 9,
+        "name": "relative-humidity",
+        "scale": 1
+      },
+      "temperature": {
+        "siid": 4,
+        "piid": 7,
+        "name": "temperature",
+        "scale": 1
+      },
+      "on": {
+        "siid": 2,
+        "piid": 1,
+        "name": "on"
+      },
+      "mode": {
+        "siid": 2,
+        "piid": 2,
+        "name": "mode"
+      }
+    }
+  },
+  "humidifier": {
+    "label": "AIVI 智能加湿器 JS03",
+    "backend": "ble",
+    "did": "blt.3.1r39hls54co03",
+    "model": "szxzh.humidifier.js03",
+    "tokenEnv": "MI_TOKEN_HUM",
+    "note": "加湿器本身是 pid=6 的 BLE 设备（无 IP、无 miio 端口、云端 isOnline=false）。backend=plug 表示『用供电插座做电源开关』；backend=ble 需要自备 BLE GATT 桥（本仓未实现，会明确报错）。",
+    "plug": {
+      "label": "米家智能插座3",
+      "ip": "192.168.3.23",
+      "did": "697088065",
+      "model": "cuco.plug.v3",
+      "tokenEnv": "MI_TOKEN_PLUG",
+      "siid": 2,
+      "piid": 1,
+      "property": "on"
+    },
+    "ble": {
+      "workmode": {
+        "siid": 4,
+        "piid": 1,
+        "name": "workmode"
+      },
+      "values": {
+        "off": 0,
+        "on": 5,
+        "l1": 1,
+        "l2": 2,
+        "l3": 3,
+        "l4": 4
+      },
+      "verifyDelayMs": 1500,
+      "verifyRetries": 3,
+      "preflightProbe": true,
+      "cli": {
+        "enabled": true,
+        "script": "ble/ble-ctl.ps1",
+        "mac": "FF:FF:7B:02:1C:F2",
+        "minRssi": -70,
+        "scanSeconds": 20,
+        "timeoutMs": 30000,
+        "note": "只接命令行：scan/read/toggle，退出码 0=成功(CLI 内部已回读) / 3=NOT_READY / 64=参数错误。GATT UUID、帧格式、sessionKey 全在 ble/ 支线内部，本仓不出现。"
+      },
+      "note": "开≈42s（冷启动，实测1次）/ 关≤5s（实测1次）；开/关走不同执行路径，等待窗口按方向分开配。设备同一时刻只接受一个 BLE 连接。 | preflightProbe=先扫描 20s 确认广播可见再连；扫不到 → SKIP reason=no_advertisement（比建链超时更快）",
+      "preflightProbeNote": "preflightProbe=true 时每次写前先 scan（≥20s）确认设备在广播（RSSI≥minRssi）。这台是带电池便携机，休眠会停广播 → 先探比盲连 30–60s 省时；代价是每次写多 20s。",
+      "writeWaitSec": 240,
+      "pollSec": 5,
+      "writeWaitSecOn": 90,
+      "writeWaitSecOff": 30,
+      "probeScanSec": 20
+    },
+    "ui": {
+      "adb": "C:\\Users\\a3692\\Tools\\platform-tools\\adb.exe",
+      "serial": "192.168.3.34:5555",
+      "serials": [
+        "192.168.3.34:5555"
+      ],
+      "model": "M2007J22C",
+      "package": "com.xiaomi.smarthome",
+      "coords": {
+        "card": [
+          281,
+          2122
+        ],
+        "power": [
+          137,
+          996
+        ]
+      },
+      "anchorY": 996,
+      "dumpPath": "/sdcard/mi-humid-ui.xml",
+      "settleMs": 1200,
+      "verifyPollTimes": 4,
+      "verifyPollMs": 900,
+      "timeoutMs": 15000,
+      "note": "电源圆圈无 text/desc；同排 开启/关闭 只是状态标签（clickable=false），点它无效",
+      "autoLaunch": false,
+      "restoreAfter": true,
+      "launchWaitMs": 6000
+    }
+  },
+  "threshold": {
+    "onBelow": 45,
+    "offAbove": 55
+  },
+  "pollIntervalSec": 300,
+  "minToggleGapSec": 600,
+  "dryRun": true,
+  "logDir": "logs",
+  "stateFile": "state.json",
+  "lockFile": "run/controller.pid",
+  "tokensFile": "miio/tokens.json",
+  "udp": {
+    "timeoutMs": 2000,
+    "retries": 3,
+    "minGapMs": 1100
+  },
+  "verify": {
+    "delayMs": 800,
+    "retries": 2
+  },
+  "failure": {
+    "backoffAfter": 3,
+    "backoffSec": 600
+  },
+  "control": {
+    "lowRh": 55,
+    "highRh": 60,
+    "stopRh": 63,
+    "downHyst": 2,
+    "levelLow": 2,
+    "levelHigh": 3,
+    "stepwise": true,
+    "note": "阈值(55/60/63)由用户设定（2026-12-28：<55→3 档；55–60→2 档；60–63 保持；≥63→关）；downHyst=2（3 档时 rh<57 不降）；stepwise 一次只变一档。",
+    "humiditySource": "ble",
+    "humiditySourceNote": "ble=BLE 温湿度计(MiBeacon v5 广播，gateway/ble-env-live.js) | ac=空调 4.9（兜底）；ble 读不到自动回退 ac"
+  },
+  "sensors": {
+    "bleEnv": {
+      "host": "192.168.3.34",
+      "port": 6053,
+      "mac": "A4:C1:38:1A:C5:73",
+      "readTimeoutMs": 60000,
+      "note": "湿度帧与温度帧交替广播（实测湿度帧 4.8s 可到，也可能等 35s+）→ 读窗口给 60s；超时则 controller 回退 AC 4.9（打 HUMIDITY_SRC fallback=ac）"
+    }
+  }
+}
