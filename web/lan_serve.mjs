@@ -1066,7 +1066,7 @@ async function humidifierCmd(kind, value) {
   if (kind === 'workmode') { if (!Number.isInteger(n) || n < 0 || n > 5) return { ok: false, error: 'bad_workmode' }; line = 'workmode=' + n; }
   else if (kind === 'level') { if (!Number.isInteger(n) || n < 1 || n > 100) return { ok: false, error: 'bad_level' }; line = 'level=' + n; }
   else if (kind === 'targethum') { if (!Number.isInteger(n) || n < 0 || n > 100) return { ok: false, error: 'bad_targethum' }; line = 'targethum=' + n; }
-  else if (kind === 'timer') { if (!Number.isInteger(n) || n < 1 || n > 65535) return { ok: false, error: 'bad_timer' }; line = 'timer=' + n; }
+  else if (kind === 'timer') { if (!Number.isInteger(n) || n < 1 || n > 4095) return { ok: false, error: 'bad_timer_1_4095' }; line = 'timer=' + n; }
   else if (kind === 'repeat') { if (!Number.isInteger(n) || n < 0 || n > 255) return { ok: false, error: 'bad_repeat' }; line = 'repeat=' + n; }
   else return { ok: false, error: 'bad_kind' };
   const r = await telnetExec(["echo '" + line + "' > /var/run/humidctl.cmd"]);
@@ -1356,6 +1356,7 @@ function deviceDetailPage(dev, vals) {
   const isCtl = (it) => canCtl && writableIds.has(it.id) && (dev.link !== 'ble' || bleCtrl[it.id]);
   const fmt = (v) => (v === undefined || v === null || v === '') ? '—' : String(v);
 
+  const effRange = (it) => (it.id === '4.5' ? { min: 1, max: 4095, step: 1 } : (it.range || {}));
   const widget = (it, cur) => {
     let input = '';
     let curNote = '';
@@ -1363,7 +1364,8 @@ function deviceDetailPage(dev, vals) {
       const vv = (it.values || []).find((v) => String(v.value) === String(cur));
       curNote = (cur === undefined || cur === null) ? '当前 —' : ('当前 ' + cur + (vv ? '（' + vv.label + '）' : ''));
     } else if (it.type === 'number') {
-      curNote = (cur === undefined || cur === null || cur === '') ? '当前 —' : ('当前 ' + cur + (it.unit || ''));
+      if (it.id === '4.5' && Number(cur) === 65535) curNote = '当前 未设置（默认）';
+      else curNote = (cur === undefined || cur === null || cur === '') ? '当前 —' : ('当前 ' + cur + (it.unit || ''));
     } else if (it.type === 'bool') {
       curNote = (cur === undefined || cur === null) ? '当前 —' : ('当前 ' + ((cur === true || cur === 1 || cur === '1' || cur === 'true') ? '开' : '关'));
     }
@@ -1374,18 +1376,20 @@ function deviceDetailPage(dev, vals) {
       const opts = (it.values || []).map((x) => '<option value="' + esc(x.value) + '"' + (String(cur) === String(x.value) ? ' selected' : '') + '>' + esc(String(x.value) + ' · ' + x.label) + '</option>').join('');
       input = '<select class="cin" data-id="' + esc(it.id) + '" data-type="enum">' + opts + '</select>';
     } else if (it.type === 'number') {
-      const r = it.range || {};
+      const r = effRange(it);
+      const initVal = (it.id === '4.5' && Number(cur) === 65535) ? '' : (cur === undefined ? '' : cur);
       input = '<input class="cin" type="number" data-id="' + esc(it.id) + '" data-type="number"'
         + (r.min !== undefined ? ' min="' + esc(r.min) + '"' : '') + (r.max !== undefined ? ' max="' + esc(r.max) + '"' : '')
-        + ' step="' + esc(r.step !== undefined ? r.step : 1) + '" value="' + esc(cur === undefined ? '' : cur) + '">'
+        + ' step="' + esc(r.step !== undefined ? r.step : 1) + '" value="' + esc(initVal) + '"'
+        + (it.id === '4.5' ? ' placeholder="1~4095"' : '') + '>'
         + (it.unit ? ' <span class="u">' + esc(it.unit) + '</span>' : '');
     } else {
       input = '<input class="cin" type="text" data-id="' + esc(it.id) + '" data-type="' + esc(it.type) + '" value="' + esc(cur === undefined ? '' : cur) + '">';
     }
     return '<div class="ctl"><div class="cl"><b>' + esc(it.label || it.key || it.id) + '</b> <span class="mk">' + esc(it.id) + '</span>'
       + (curNote ? ' <span class="mk" style="color:#7fb2ff">' + esc(curNote) + '</span>' : '')
-      + (it.range ? ' <span class="mk">' + esc(it.range.min + '~' + it.range.max + (it.unit ? ' ' + it.unit : '')) + '</span>' : '')
-      + (it.id === '4.5' ? ' <span class="mk">原始值</span>' : '')
+      + ((it.range || it.id === '4.5') ? ' <span class="mk">' + esc(effRange(it).min + '~' + effRange(it).max + (it.unit ? ' ' + it.unit : '')) + '</span>' : '')
+      + (it.id === '4.5' ? ' <span class="mk">原始值 · 65535=未设置/出厂默认 · 清空需在米家 App</span>' : '')
       + '</div><div class="cr">' + input + ' <button type="button" class="setbtn" data-id="' + esc(it.id) + '">设置</button></div></div>';
   };
 
