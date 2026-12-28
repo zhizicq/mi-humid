@@ -704,7 +704,7 @@ async function gwStatus() {
   const kv = parseKv(r.output);
   if (!('ts' in kv) && !('rh' in kv)) return { ok: false, error: 'no_status' };
   const out = {};
-  for (const k of ['ts', 'rh', 'temp', 'cur', 'plug', 'auto_humidifier', 'auto_plug', 'sensor_adv', 'humi_adv', 'rssi', 'rh_low', 'rh_high', 'rh_stop', 'temp_off', 'temp_on', 'humi_last_seen', 'sensor_last_seen', 'level', 'last_cmd', 'last_cmd_result', 'last_cmd_ts', 'last_cmd_observed', 'battery', 'charging', 'light44', 'displayrh410', 'repeat46', 'targethum43', 'last_read_ts']) {
+  for (const k of ['ts', 'rh', 'temp', 'cur', 'plug', 'auto_humidifier', 'auto_plug', 'sensor_adv', 'humi_adv', 'rssi', 'rh_low', 'rh_high', 'rh_stop', 'temp_off', 'temp_on', 'humi_last_seen', 'sensor_last_seen', 'level', 'last_cmd', 'last_cmd_result', 'last_cmd_ts', 'last_cmd_observed', 'battery', 'charging', 'light44', 'displayrh410', 'repeat46', 'targethum43', 'last_read_ts', 'busy']) {
     if (k in kv) out[k] = (k === 'plug') ? kv[k] : gwNum(kv[k]);
   }
   return { ok: true, status: out };
@@ -900,10 +900,22 @@ function buildDevices(base, status, detail) {
     if (live && link === 'ble') {
       const seen = Number(st[live.seenField]);
       const adv = Number(st[live.advField]);
-      let online = false; let src = 'unknown'; let lastSeen = null;
-      if (Number.isFinite(seen) && seen > 0) { online = (nowSec - seen) <= ONLINE_WINDOW_SEC; src = 'last_seen'; lastSeen = seen; }
-      else if (Number.isFinite(adv)) { online = adv > 0; src = 'adv'; }
-      d.online = online; d.onlineSource = 'ble-' + src; d.lastSeen = lastSeen;
+      const busy = Number(st.busy) === 1;
+      const lastCmdTs = Number(st.last_cmd_ts) || 0;
+      const recentCmd = lastCmdTs > 0 && (nowSec - lastCmdTs) <= ONLINE_WINDOW_SEC;
+      let online = false; let src = 'unknown'; let lastSeen = null; let state = 'offline';
+      if (Number.isFinite(seen) && seen > 0) {
+        lastSeen = seen;
+        if ((nowSec - seen) <= ONLINE_WINDOW_SEC) { online = true; src = 'last_seen'; state = 'online'; }
+        else if (busy) { online = true; src = 'busy'; state = 'busy'; }
+        else if (recentCmd) { online = true; src = 'recent-cmd'; state = 'busy'; }
+        else { online = false; src = 'last_seen'; state = 'offline'; }
+      } else if (Number.isFinite(adv)) {
+        online = adv > 0; src = 'adv'; state = online ? 'online' : 'offline';
+      } else if (busy || recentCmd) {
+        online = true; src = busy ? 'busy' : 'recent-cmd'; state = 'busy';
+      }
+      d.online = online; d.onlineSource = 'ble-' + src; d.onlineState = state; d.lastSeen = lastSeen;
       if (live.key === 'sensor') {
         if (Number.isFinite(st.temp) && st.temp > -50) d.readings.push({ l: '温度', v: st.temp, u: '℃' });
         if (Number.isFinite(st.rh)) d.readings.push({ l: '湿度', v: st.rh, u: '%' });
@@ -944,7 +956,7 @@ function buildDevices(base, status, detail) {
 function forList(d) {
   return {
     did: d.did, name: d.name, model: d.model, link: d.link, type: d.type, typeLabel: d.typeLabel,
-    mac: d.mac, localip: d.localip, online: !!d.online, onlineSource: d.onlineSource || '',
+    mac: d.mac, localip: d.localip, online: !!d.online, onlineState: d.onlineState || (d.online ? 'online' : 'offline'), onlineSource: d.onlineSource || '',
     lastSeen: d.lastSeen || null, cloudOnline: !!d.cloudOnline, readings: d.readings || [],
     controlPath: d.control ? d.control.path : null,
     writableCount: (d.writable || []).length, readonlyCount: (d.readonly || []).length,
@@ -1224,7 +1236,7 @@ function renderDevices(list){
     html.push('<tr data-online="'+(d.online?"1":"0")+'" data-type="'+esc(d.type)+'" data-search="'+esc((String(d.name||"")+" "+String(d.model||"")+" "+String(d.did||"")+" "+String(d.mac||"")).toLowerCase())+'">'
       +'<td><a href="'+href+'">'+esc(d.name)+'</a></td>'
       +'<td>'+esc(d.typeLabel||d.type)+'</td>'
-      +'<td class="'+(d.online?"ok":"off")+'">'+(d.online?"在线":"离线")+(d.onlineSource?"":"")+'</td>'
+      +'<td class="'+(d.online?"ok":"off")+'">'+(d.onlineState==="busy"?"连接中…":(d.online?"在线":"离线"))+'</td>'
       +'<td>'+esc(d.model)+'</td>'
       +'<td>'+esc(d.localip||d.mac||"-")+'</td>'
       +'<td>'+esc(rd)+'</td></tr>');
@@ -1442,7 +1454,7 @@ document.querySelectorAll('.setbtn').forEach(function(b){
     + '<tr><td><b>型号</b></td><td>' + esc(dev.model || '') + '</td></tr>'
     + '<tr><td><b>did</b></td><td>' + esc(dev.did || '') + '</td></tr>'
     + '<tr><td><b>类型</b></td><td>' + esc((dev.type === 'mijia' ? '米家设备' : '其他蓝牙设备') + ' · ' + (dev.link === 'ble' ? '蓝牙 BLE' : 'WiFi')) + '</td></tr>'
-    + '<tr><td><b>在线</b></td><td class="' + (dev.online ? 'ok' : 'off') + '">' + (dev.online ? '在线' : '离线') + (dev.onlineSource ? '（' + esc(dev.onlineSource) + '）' : '') + '</td></tr>'
+    + '<tr><td><b>在线</b></td><td class="' + (dev.online ? 'ok' : 'off') + '">' + (dev.onlineState === 'busy' ? '连接中…' : (dev.online ? '在线' : '离线')) + (dev.onlineSource ? '（' + esc(dev.onlineSource) + '）' : '') + '</td></tr>'
     + '<tr><td><b>MAC</b></td><td>' + esc(dev.mac || '-') + '</td></tr>'
     + '<tr><td><b>IP</b></td><td>' + esc(dev.localip || '-') + '</td></tr>'
     + '<tr><td><b>控制通道</b></td><td>' + esc(dev.control ? dev.control.path : '-') + ' · ' + (canCtl ? '可写' : '只读/不支持') + '</td></tr>'
