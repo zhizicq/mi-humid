@@ -704,7 +704,7 @@ async function gwStatus() {
   const kv = parseKv(r.output);
   if (!('ts' in kv) && !('rh' in kv)) return { ok: false, error: 'no_status' };
   const out = {};
-  for (const k of ['ts', 'rh', 'temp', 'cur', 'plug', 'auto_humidifier', 'auto_plug', 'sensor_adv', 'humi_adv', 'rssi', 'rh_low', 'rh_high', 'rh_stop', 'temp_off', 'temp_on', 'humi_last_seen', 'sensor_last_seen', 'level', 'last_cmd', 'last_cmd_result', 'last_cmd_ts', 'last_cmd_observed', 'battery', 'charging', 'light44', 'displayrh410', 'repeat46', 'targethum43', 'last_read_ts', 'busy']) {
+  for (const k of ['ts', 'rh', 'temp', 'cur', 'plug', 'auto_humidifier', 'auto_plug', 'sensor_adv', 'humi_adv', 'rssi', 'rh_low', 'rh_high', 'rh_stop', 'temp_off', 'temp_on', 'humi_last_seen', 'sensor_last_seen', 'level', 'last_cmd', 'last_cmd_result', 'last_cmd_ts', 'last_cmd_observed', 'battery', 'charging', 'light44', 'displayrh410', 'repeat46', 'targethum43', 'timer45', 'last_read_ts', 'busy']) {
     if (k in kv) out[k] = (k === 'plug') ? kv[k] : gwNum(kv[k]);
   }
   return { ok: true, status: out };
@@ -931,7 +931,7 @@ function buildDevices(base, status, detail) {
       else if (live.key === 'humidifier') {
         const put = (id, v, min) => { if (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) && Number(v) >= (min === undefined ? -1000000 : min)) d.readingValues[id] = Number(v); };
         put('4.1', st.cur, 0); put('4.2', st.level, 0); put('4.3', st.targethum43, 0); put('4.4', st.light44, 0);
-        put('4.6', st.repeat46, 0); put('4.8', st.battery, 0); put('4.9', st.charging, 0); put('4.10', st.displayrh410, 0);
+        put('4.5', st.timer45, 0); put('4.6', st.repeat46, 0); put('4.8', st.battery, 0); put('4.9', st.charging, 0); put('4.10', st.displayrh410, 0);
       }
     }
     if (!detail) d.typeLabel = d.type === 'mijia' ? ('米家' + (d.link === 'ble' ? ' · 蓝牙' : ' · WiFi')) : '其他蓝牙';
@@ -1065,6 +1065,9 @@ async function humidifierCmd(kind, value) {
   let line = '';
   if (kind === 'workmode') { if (!Number.isInteger(n) || n < 0 || n > 5) return { ok: false, error: 'bad_workmode' }; line = 'workmode=' + n; }
   else if (kind === 'level') { if (!Number.isInteger(n) || n < 1 || n > 100) return { ok: false, error: 'bad_level' }; line = 'level=' + n; }
+  else if (kind === 'targethum') { if (!Number.isInteger(n) || n < 0 || n > 100) return { ok: false, error: 'bad_targethum' }; line = 'targethum=' + n; }
+  else if (kind === 'timer') { if (!Number.isInteger(n) || n < 1 || n > 65535) return { ok: false, error: 'bad_timer' }; line = 'timer=' + n; }
+  else if (kind === 'repeat') { if (!Number.isInteger(n) || n < 0 || n > 255) return { ok: false, error: 'bad_repeat' }; line = 'repeat=' + n; }
   else return { ok: false, error: 'bad_kind' };
   const r = await telnetExec(["echo '" + line + "' > /var/run/humidctl.cmd"]);
   if (!r.ok) return { ok: false, error: 'gateway_' + r.error };
@@ -1096,8 +1099,8 @@ async function setDeviceProp(dev, id, raw) {
   const c = coerceSet(it, raw);
   if (!c.ok) return { ok: false, error: c.error };
   if (dev.link === 'ble') {
-    if (id === '4.1') return await humidifierCmd('workmode', c.value);
-    if (id === '4.2') return await humidifierCmd('level', c.value);
+    const map = { '4.1': 'workmode', '4.2': 'level', '4.3': 'targethum', '4.5': 'timer', '4.6': 'repeat' };
+    if (map[id]) return await humidifierCmd(map[id], c.value);
     return { ok: false, error: 'ble_prop_unsupported_here' };
   }
   if (!dev.control || dev.control.path !== 'local-miio') return { ok: false, error: 'no_control_channel' };
@@ -1346,7 +1349,7 @@ function deviceDetailPage(dev, vals) {
   for (const it of all) if (!byId[it.id]) byId[it.id] = it;
   const writableIds = new Set((dev.writable || []).map((x) => x.id));
   const canCtl = dev.link === 'ble' ? true : !!(dev.control && dev.control.path === 'local-miio' && dev.control.canWrite);
-  const bleCtrl = { '4.1': 1, '4.2': 1 };
+  const bleCtrl = { '4.1': 1, '4.2': 1, '4.3': 1, '4.5': 1, '4.6': 1 };
   const isCtl = (it) => canCtl && writableIds.has(it.id) && (dev.link !== 'ble' || bleCtrl[it.id]);
   const fmt = (v) => (v === undefined || v === null || v === '') ? '—' : String(v);
 
@@ -1379,6 +1382,7 @@ function deviceDetailPage(dev, vals) {
     return '<div class="ctl"><div class="cl"><b>' + esc(it.label || it.key || it.id) + '</b> <span class="mk">' + esc(it.id) + '</span>'
       + (curNote ? ' <span class="mk" style="color:#7fb2ff">' + esc(curNote) + '</span>' : '')
       + (it.range ? ' <span class="mk">' + esc(it.range.min + '~' + it.range.max + (it.unit ? ' ' + it.unit : '')) + '</span>' : '')
+      + (it.id === '4.5' ? ' <span class="mk">原始值</span>' : '')
       + '</div><div class="cr">' + input + ' <button type="button" class="setbtn" data-id="' + esc(it.id) + '">设置</button></div></div>';
   };
 
@@ -1407,7 +1411,8 @@ function deviceDetailPage(dev, vals) {
 
   const valsMeta = (vals && vals.source) ? ('值来源: ' + vals.source) : '';
   const errs = (vals && vals.errors && vals.errors.length) ? '<div class="warnbox">读取部分属性失败：' + esc(vals.errors.join(', ')) + '</div>' : '';
-  const ctlNote = canCtl ? '' : '<div class="warnbox">该设备在本页面暂不支持控制（control.path ' + esc(dev.control ? dev.control.path : '无控制矩阵') + '）。</div>';
+  let ctlNote = canCtl ? '' : '<div class="warnbox">该设备在本页面暂不支持控制（control.path ' + esc(dev.control ? dev.control.path : '无控制矩阵') + '）。</div>';
+  if (/humidifier/i.test(String(dev.model || ''))) ctlNote += '<div class="warnbox">提示：若 auto_humidifier=1，下一轮自动逻辑可能按阈值把档位（4.1）改回；喷雾大小/目标湿度/定时/重复等手动设置不受阈值影响。</div>';
   const didJson = JSON.stringify(dev.did || '').replace(/</g, '\\u003c');
 
   const cli = `
