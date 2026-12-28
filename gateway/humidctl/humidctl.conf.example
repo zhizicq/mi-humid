@@ -1,19 +1,31 @@
-﻿# humidctl.conf.example —— 复制为 humidctl.conf 后填入真实值（真实值绝不进版本库）
-serial=<SERIAL>
-sensor_mac=<SENSOR_MAC>
-sensor_bindkey=<SENSOR_BINDKEY>
-humidifier_mac=<HUMIDIFIER_MAC>
-humidifier_token=<HUMIDIFIER_TOKEN>
+# humidctl.conf.example — 复制到 /data/humidctl.conf，chmod 600
+# 不敢相信的密钥请从 tokens.json / plug4-token.txt 取，切勿外传
+serial=/dev/ttyS1
+sensor_mac=A4:C1:38:1A:C5:73
+sensor_bindkey=<32 hex: tokens.json 该设备的 beaconkey>
+humidifier_mac=FF:FF:7B:02:1C:F2
+humidifier_token=<24 hex: tokens.json 该设备的 token>
+# 湿度 → 加湿器（4.1 workmode）阈值
 rh_low=55
 rh_high=60
 rh_stop=63
 poll_sec=90
 log=/var/log/humidctl.log
-plug_ip=<PLUG_IP>
-plug_did=<PLUG_DID>
-plug_token=<PLUG_TOKEN>
+# 温度 → 插座（小米智能插座 4，miIO UDP 54321）
+plug_ip=192.168.3.35
+plug_did=2278517622
+plug_token=<32 hex: mi-humid/miio/plug4-token.txt>
 plug_siid=2
 plug_piid=1
-temp_off=27
-temp_on=25
+temp_off=24
+temp_on=22
 plug_gap_sec=60
+# 功能开关（1=开, 0=关；也可写 true/false/on/off）
+auto_humidifier=1
+auto_plug=1
+# 状态文件（网页面板读；单行 key=value）
+status=/var/run/humidctl.status
+# 命令文件（网页写 workmode=/level= 由 daemon 执行后删除）
+cmdfile=/var/run/humidctl.cmd
+# 4.1 持久化（可选，默认 /data/humidctl.state）
+# state=/data/humidctl.state

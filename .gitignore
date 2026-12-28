@@ -33,3 +33,10 @@ humidctl.conf
 .env
 *.pem
 *.key
+
+# ---- web 面板凭据 ----
+web/panel.conf.json
+web/public_token.txt
+public_token.txt
+xiaomi-session.json
+*random-session*.json

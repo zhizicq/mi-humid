@@ -89,11 +89,11 @@ sh /data/gw3-btproxy.sh on
 ## 温度 → 插座（miIO，UDP 54321）
 
 - 设备：小米智能插座 4，192.168.3.35，did 2278517622，model xiaomi.plug.04；miio-probe 只读实测确认开关 = siid=2 piid=1 `on`（bool，read/write/notify，true=开）。
-- 每轮主循环用最近一次解出的 BLE 温度判断 `plug_decide`：**temp > temp_off(27℃) → 关；temp < temp_on(25℃) → 开；中间保持**（回差，25.0/27.0 都保持）。
+- 每轮主循环用最近一次解出的 BLE 温度判断 `plug_decide`：**temp > temp_off(24℃) → 关；temp < temp_on(22℃) → 开；中间保持**（回差，22.0/24.0 边界都保持）。
 - 只在 `target != cur` 时发 `set_properties`（幂等，不用 toggle）；发完睡 0.4s 用 `get_properties` 回读确认（`observed`）；超时/失败只记 `fail`，不卡主循环；两次命令最小间隔 `plug_gap_sec`（默认 60s）。
 - 启动时先 `get_properties` 读一次当前状态（`PLUG_INIT siid=2 piid=1 cur=on|off`）；读不到下一轮再试。
 - 日志：`PLUG ts=… temp=… cur=… target=… action=on|off|none result=ok|fail|hold observed=…`；token 不打印。
-- 配置新增：`plug_ip=192.168.3.35`、`plug_token=<32hex>`、`plug_did=2278517622`、`plug_siid=2`、`plug_piid=1`、`temp_off=27`、`temp_on=25`、`plug_gap_sec=60`。
+- 配置新增：`plug_ip=192.168.3.35`、`plug_token=<32hex>`、`plug_did=2278517622`、`plug_siid=2`、`plug_piid=1`、`temp_off=24`、`temp_on=22`、`plug_gap_sec=60`。
 - miio 协议：header 16B（magic 0x2131 / len / did / stamp）| checksum 16B = MD5(hdr||token||密文) | AES-128-CBC 密文；key=MD5(token)、iv=MD5(key||token)、PKCS7(16)、明文=JSON+0x00；hello=21 31 00 20 + 28×0xFF；stamp 策略 last+elapsed / last+1 / unix / helloStamp+2；同设备发包间隔 ≥1100ms。
 - 单测：`test/test_plugpolicy.c`（阈值/回差/边界/无温度）、`test/test_miio.c`（MD5 向量、AES-128 解密向量、JSON 加解密往返、组包/解析往返、错 token→-3、hello 包）。
 
@@ -104,11 +104,41 @@ sh /data/gw3-btproxy.sh on
 - 写入时机：每次 read41 成功、写后回读成功（observed == target）→ `state_save()`。
 - 效果：**开机不再连加湿器**（`current 4.1=` 行不再出现，属于预期）；只有 `target != cur`（湿度跨阈值）时才 connect。
 - 注意：若手工在米家 App 改了档位，daemon 会继续用旧的 `cur` 直到下次触发；触发时会先 `read41` 再 re-decide（`decide_level` 用 re-read 的值），不会盲写。
+## 功能开关 / 状态文件 / 热重读（配合网页面板）
+
+- conf 新增 `auto_humidifier=1`、`auto_plug=1`（1=开，0=关；也接受 true/yes/on 与 false/no/off；缺省=1）。
+  - `auto_humidifier=0`：不做湿度判定、**不连加湿器**；每轮日志 `RUN … action=none result=humidifier_disabled`。
+  - `auto_plug=0`：不评估温度→插座（不做 miio 读写）；每轮日志 `PLUG … action=none result=feature_disabled`。
+- **热重读**：daemon 每轮主循环开头都会 `load_conf()` 重读 `/data/humidctl.conf`（失败保留旧值 `CONF_RELOAD failed`）；改阈值/开关**不用重启 daemon**，最迟下一轮生效（开关变化会打 `CONF_RELOAD auto_humidifier=… auto_plug=…`）。
+- **状态文件** `/var/run/humidctl.status`（conf `status=` 可改；/var/run 不可写时回退 `/tmp/humidctl.status`；原子写 tmp+rename）；每轮一行 key=value：
+  `ts=<unix> rh=<int %> temp=<0.1℃> cur=<4.1| -1> plug=on|off|unknown auto_humidifier=0|1 auto_plug=0|1 sensor_adv= humi_adv= rssi= rh_low= rh_high= rh_stop= temp_off= temp_on=`
+  （网页读这个文件显示状态即可；不含任何 token）。
+- `humidctl.conf.example` 是带注释的模板（密钥用占位符）。
+## 状态文件新字段 / 命令文件（网页面板手动控制）
+
+### status 新字段（/var/run/humidctl.status）
+- `humi_last_seen=<unix秒>`、`sensor_last_seen=<unix秒>`：最近一次在主扫描或窗口扫描里看到该 MAC 广播的时间（0=还没见过）。网页可用 `now - last_seen` 判在线（如 < 300s 在线）。
+- `level=<4.2 最近已知值>`（-1=未知）：来自业务快照解析（`mible_read_props`，4.1/4.2 等 4.x piid）。
+- `last_cmd=<workmode|level|none>`、`last_cmd_result=<ok|fail|空>`、`last_cmd_ts=<unix秒>`、`last_cmd_observed=<回读值|-1>`：最近一次命令文件执行结果。
+
+### 命令文件（/var/run/humidctl.cmd，conf 可改 `cmdfile=`）
+- 网页写一行或多行 key=value：`workmode=0|1|2|3`（4.1 workmode：0=关 1=L1 2=L2 3=L3）、`level=1..100`（4.2 喷雾大小）。
+- daemon 在每轮 poll 的 sleep 里以 **1 秒切片**每秒 `cmd_load()` 检查该文件；**读到即删除**（一次性，不重试）。
+- 执行：`connect_and_login`（窗口法/55s connect 等待/3 次尝试）→ 读 props（before）→ `mible_write_workmode` 或 `mible_write_u8(4,2,v)` → 回读 ≤30s 确认 → 日志
+  `CMD workmode=<v> result=ok|fail observed=<v> wr=<0|负> (step=<n>)` 或 `CMD level=<v> result=… observed=…`。
+- 连不上/超时：`CMD <key> result=fail reason=connect`（文件已删）；结果写入 status 的 `last_cmd_*` 字段供网页显示。
+- 命令**不受 auto_humidifier / auto_plug 开关限制**（手动命令始终执行）；命令执行优先于当轮自动决策——执行完继续正常一轮。
+- `workmode` 成功 → 更新 `cur` 并 `state_save`；`level` 成功 → 更新 `level`（status）。不是合法的值（workmode 不在 0–5 / level 不在 1–100）会被忽略；全无有效键则文件被删且不做任何动作。
+## temp 未知时的约定（2026-12-28）
+- 扫描 break 改为 **`hum_dc >= 0 && have_temp_cycle`**（湿度+温度都拿到才提前结束；仍受 75s 超时）。
+- 温度未知时：日志 `RH … temp=unknown`、status `temp=unknown`（**不再写 -99**）；网页见 `temp` 为空/-99/unknown/缺失 一律显示「—（未知）」。
+
 ## 主循环 / 时序（重要，已实测）
 
 - 扫广播拿湿度：最多 75s（拿到湿度即提前结束），然后 `end_procedure` 停扫；
 - 需要写时：**每 30s 一个扫描窗口**，看到加湿器 adv **≥2 条**才去 `le_gap_connect`（间隔 <1–2s，广播窗口内成功率才高）；
-  - connect 等 `le_connection_opened` 最多 26s（实际 chip 自身 20s 窗口）；失败（-14 等超时）→ `le_connection_close` + `end_procedure` → 回到扫描等下一窗口，**不死等**；
+  - connect 等 `le_connection_opened` 最多 **55s**（2026-12-28 实验：26s→55s）；失败（-14 等超时）→ `le_connection_close` + `end_procedure` → 回到扫描等下一窗口。
+  纠正：之前说的「chip 20s 窗口 / 0x208」有误 —— Silabs 文档：`le_gap_connect` 会一直重试直到我们 close，超时是应用自己取消的（见 le_gap 文档「the stack will try to connect forever」）。
   - 上机实测：humidifier 广播稀疏（burst 后长睡 17–34s，甚至 60s 一条都没有）→ 窗口外 connect 必然失败；窗口内（30s ≥2 条）连接成功（2026-12-28 00:50 实测 `READ41 workmode=2`）；
 - 写完：disconnect + end_procedure；之后 `poll_sec` 睡眠再进下一轮（全程不放开 ttyS1 给别的进程）。
 

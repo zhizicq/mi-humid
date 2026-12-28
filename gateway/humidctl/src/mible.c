@@ -312,7 +312,7 @@ int mible_login(mible_t *m, const uint8_t *token, int token_len, int step_timeou
 /* ================================ 业务 ================================ */
 
 /* 解密一条 0x0024 推送并解析 TLV；返回 0 ok（*wm 有效 = 含 4.1），1=解密 ok 但无 4.1，<0 失败 */
-static int parse_biz_push(mible_t *m, const mb_note_t *n, int *wm) {
+static int parse_biz_push(mible_t *m, const mb_note_t *n, mible_props_t *out) {
     if (n->len < 6 + 4) return -1;
     if (!(n->data[0] == 0x00 && n->data[1] == 0x00 && n->data[2] == 0x02 && n->data[3] == 0x00)) return -1;
     uint16_t ctr = (uint16_t)(n->data[4] | (n->data[5] << 8));
@@ -334,6 +334,7 @@ static int parse_biz_push(mible_t *m, const mb_note_t *n, int *wm) {
     int count = plain[5];
     size_t off = 6;
     int found = 0;
+    if (out) memset(out, 0, sizeof(*out));
     for (int i = 0; i < count; i++) {
         if (off + 5 > ctlen) break;
         uint8_t siid = plain[off], piid = plain[off + 1];
@@ -341,17 +342,19 @@ static int parse_biz_push(mible_t *m, const mb_note_t *n, int *wm) {
         size_t vl = plain[off + 3];
         uint8_t typ = plain[off + 4];
         if (off + 5 + vl > ctlen) break;
-        const uint8_t *v = plain + off + 5;
-        if (siid == 4 && piid == 1 && vl >= 1 && (typ == 0x10)) {
-            *wm = v[0];
-            found = 1;
-        }
+        const uint8_t *vp = plain + off + 5;
+        int ival = -1;
+        if (typ == 0x10 && vl >= 1) ival = vp[0];
+        else if (typ == 0x30 && vl >= 2) ival = (int)(vp[0] | (vp[1] << 8));
+        else if (typ == 0x50 && vl >= 4) ival = (int)((uint32_t)vp[0] | ((uint32_t)vp[1] << 8) | ((uint32_t)vp[2] << 16) | ((uint32_t)vp[3] << 24));
+        if (out && siid == 4 && piid < 32 && ival >= 0) { out->have[piid] = 1; out->val[piid] = ival; }
+        if (siid == 4 && piid == 1 && ival >= 0) found = 1;
         off += 5 + vl;
     }
     return found ? 0 : 1;
 }
 
-int mible_read41(mible_t *m, int *wm, int timeout_ms) {
+int mible_read_props(mible_t *m, mible_props_t *out, int timeout_ms) {
     if (!m->keys_ok) { m->last_err_step = 100; return -100; }
     if (!m->subscribed) {
         if (wwr_hex(m, 0x0022, "0100") != 0) { m->last_err_step = 101; return -101; }
@@ -362,7 +365,7 @@ int mible_read41(mible_t *m, int *wm, int timeout_ms) {
     for (;;) {
         mb_note_t n;
         if (take_note(m, 0x0024, (const uint8_t *)"\x00\x00\x02\x00", 4, &n)) {
-            int r = parse_biz_push(m, &n, wm);
+            int r = parse_biz_push(m, &n, out);
             wwr_hex(m, 0x0024, "00000300"); /* 推送 ack（不管是什么 push） */
             if (r == 0) return 0;
             if (r == -2) { m->last_err_step = 103; /* 解密失败：继续等 */ }
@@ -376,10 +379,17 @@ int mible_read41(mible_t *m, int *wm, int timeout_ms) {
     }
 }
 
-/* 构造并发送 4.1 写帧（declare → 双写密文 → 等 ACK）。返回 0=有 ACK */
-int mible_write_workmode(mible_t *m, int value, int timeout_ms) {
+int mible_read41(mible_t *m, int *wm, int timeout_ms) {
+    mible_props_t p;
+    int r = mible_read_props(m, &p, timeout_ms);
+    if (r == 0 && p.have[1]) *wm = p.val[1];
+    return r;
+}
+
+/* 构造并发送 4.x u8 写帧（declare → 双写密文 → 等 ACK）。返回 0=有 ACK */
+int mible_write_u8(mible_t *m, int siid, int piid, int value, int timeout_ms) {
     if (!m->keys_ok) { m->last_err_step = 200; return -200; }
-    if (value < 0 || value > 5) { m->last_err_step = 201; return -201; }
+    if (value < 0 || value > 255 || siid < 0 || siid > 255 || piid < 0 || piid > 255) { m->last_err_step = 201; return -201; }
     /* 1) declare */
     if (wwr_hex(m, 0x0021, "000000000100") != 0) { m->last_err_step = 202; return -202; }
     {
@@ -393,7 +403,7 @@ int mible_write_workmode(mible_t *m, int value, int timeout_ms) {
     plain[3] = (uint8_t)(m->tx_plain >> 8);
     plain[4] = 0x00;
     plain[5] = 0x01;
-    plain[6] = 0x04; plain[7] = 0x01; plain[8] = 0x00; plain[9] = 0x01; plain[10] = 0x10;
+    plain[6] = (uint8_t)siid; plain[7] = (uint8_t)piid; plain[8] = 0x00; plain[9] = 0x01; plain[10] = 0x10;
     plain[11] = (uint8_t)value;
     /* 3) CCM encrypt（appKey/appIv，counter=tx_ccm） */
     uint8_t nonce[12];
@@ -435,6 +445,11 @@ int mible_write_workmode(mible_t *m, int value, int timeout_ms) {
         }
     }
     return 0;
+}
+
+int mible_write_workmode(mible_t *m, int value, int timeout_ms) {
+    if (value < 0 || value > 5) { m->last_err_step = 201; return -201; }
+    return mible_write_u8(m, 4, 1, value, timeout_ms);
 }
 
 /* 对时写 4.7（type 0x50，4 字节 LE） */

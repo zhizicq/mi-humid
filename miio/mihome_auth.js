@@ -180,7 +180,8 @@ async function http(url, opts = {}) {
           'User-Agent': UA,
           ...(opts.headers || {}),
         };
-        if (jar.map.size) headers.Cookie = jar.header();
+        // 调用方显式传了 Cookie（callApi 用 ctx 的 serviceToken 自己拼）时不要覆盖它
+        if (jar.map.size && !headers.Cookie) headers.Cookie = jar.header();
         res = await httpRaw(curUrl, { method, headers, body, signal: AbortSignal.timeout(opts.timeoutMs || 25000) }, proxy);
         ACTIVE_PROXY = proxy;
         break;
@@ -331,8 +332,8 @@ async function callApi(ctx, region, apiPath, data) {
 
 /* ------------------------------ 登录：二维码/地址 ------------------------------ */
 
-async function loginViaQr() {
-  say('→ 申请登录地址（不涉及密码）…');
+/** 申请登录地址（无输出、不轮询）：返回 longPolling/loginUrl 的应答 {qr, loginUrl, lp, timeout} */
+async function requestQrLogin() {
   const qs = new URLSearchParams({
     _qrsize: '480',
     qs: '?sid=xiaomiio&_json=true',
@@ -346,6 +347,23 @@ async function loginViaQr() {
   const res = await http(`https://account.xiaomi.com/longPolling/loginUrl?${qs.toString()}`);
   const d = stripAndParse(res.text);
   if (!d.lp) throw new Error(`拿不到长轮询地址: ${JSON.stringify(d).slice(0, 300)}`);
+  return d;
+}
+
+/** 对 lp 长轮询一次：返回 payload 或 null（未就绪/非 200）；网络错误抛出，由调用方决定重试 */
+async function pollLoginOnce(lp, timeoutMs = 15000) {
+  const r = await http(lp, { timeoutMs });
+  if (r.status !== 200) return null;
+  try {
+    return stripAndParse(r.text);
+  } catch (_) {
+    return null;
+  }
+}
+
+async function loginViaQr() {
+  say('→ 申请登录地址（不涉及密码）…');
+  const d = await requestQrLogin();
 
   console.log('');
   console.log('══════════════════════════════════════════════════════════════');
@@ -362,8 +380,8 @@ async function loginViaQr() {
   let payload = null;
   while (Date.now() < deadline) {
     try {
-      const r = await http(d.lp, { timeoutMs: 15000 });
-      if (r.status === 200) { payload = stripAndParse(r.text); break; }
+      payload = await pollLoginOnce(d.lp, 15000);
+      if (payload) break;
     } catch (_) { /* 长轮询超时是常态，继续 */ }
     await sleep(1200);
   }
@@ -604,6 +622,8 @@ async function main() {
 module.exports = {
   rc4Stream, encryptRc4, decryptRc4, generateNonce, signedNonceOf, generateEncSignature, generateEncParams,
   callApi, http, stripAndParse, apiBase, signPath, CookieJar,
+  // 供面板/工具复用：登录地址申请、长轮询一次、模块内 CookieJar、sleep
+  requestQrLogin, pollLoginOnce, jar, sleep,
 };
 
 if (require.main === module) {

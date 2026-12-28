@@ -1,0 +1,10 @@
+{
+  "gatewayHost": "192.168.3.34",
+  "gatewayPort": 23,
+  "gatewayUser": "admin",
+  "gatewayPass": "<CHANGE_ME>",
+  "panelAuth": "C:/path/to/mi-humid-repo/miio/panel-auth.js",
+  "tokensFile": "C:/path/to/mi-humid-repo/miio/tokens.json",
+  "matrixFile": "C:/path/to/mi-humid-repo/miio/device-control-matrix.json",
+  "miioJs": "C:/path/to/mi-humid-repo/miio/miio.js"
+}

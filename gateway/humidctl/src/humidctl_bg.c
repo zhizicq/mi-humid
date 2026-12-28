@@ -30,29 +30,16 @@
 #include "miio.h"
 #include "plugpolicy.h"
 #include "state.h"
+#include "conf.h"
+#include "cmdparse.h"
 
-#define MAXLINE 256
 
-typedef struct {
-    char serial[64];
-    char sensor_mac[18];
-    uint8_t sensor_bindkey[16];
-    int have_bindkey;
-    char humidifier_mac[18];
-    uint8_t humidifier_token[16];
-    int have_token;
-    int token_len;
-    char plug_ip[32];
-    uint8_t plug_token[16];
-    int have_plug_token;
-    unsigned int plug_did; int have_plug_did;
-    int plug_siid, plug_piid;
-    int temp_off, temp_on;   /* 整数 ℃ */
-    char state_path[128];    /* 4.1 持久化文件 */
-    int plug_gap_sec;
-    int rh_low, rh_high, rh_stop, poll_sec;
-    char logpath[128];
-} conf_t;
+static time_t g_humi_last_seen = 0, g_sensor_last_seen = 0;
+static int g_level42 = -1;                 /* 4.2 最近已知值 */
+static char g_last_cmd[24] = "none";
+static char g_last_cmd_result[16] = "";
+static long g_last_cmd_ts = 0;
+static int g_last_cmd_observed = -1;
 
 static uint64_t now_ms(void) {
     struct timespec ts;
@@ -60,29 +47,12 @@ static uint64_t now_ms(void) {
     return (uint64_t)ts.tv_sec * 1000 + (uint64_t)(ts.tv_nsec / 1000000);
 }
 
-static int hexval(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-static int unhex(const char *s, uint8_t *out, size_t max) {
-    size_t n = 0;
-    while (s[0] && s[1]) {
-        int a = hexval(s[0]), b = hexval(s[1]);
-        if (a < 0 || b < 0 || n >= max) return -1;
-        out[n++] = (uint8_t)((a << 4) | b);
-        s += 2;
-    }
-    return (int)n;
-}
-
 static uint64_t mac_u64_from_str(const char *mac) {
     /* 跳过 : / - 等分隔符，只取 hex 数字（"A4:C1:38:1A:C5:73" -> 0xA4C1381AC573） */
     uint8_t b[6];
     int n = 0, hi = -1;
     for (const char *q = mac; *q && n < 6; q++) {
-        int v = hexval(*q);
+        int v = cf_hexval(*q);
         if (v < 0) continue;
         if (hi < 0) hi = v;
         else { b[n++] = (uint8_t)((hi << 4) | v); hi = -1; }
@@ -91,65 +61,6 @@ static uint64_t mac_u64_from_str(const char *mac) {
     uint64_t v = 0;
     for (int i = 0; i < 6; i++) v = (v << 8) | b[i];
     return v;
-}
-
-static void trim(char *s) {
-    size_t n = strlen(s);
-    while (n && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ' || s[n - 1] == '\t')) s[--n] = 0;
-    char *p = s;
-    while (*p == ' ' || *p == '\t') p++;
-    if (p != s) memmove(s, p, strlen(p) + 1);
-}
-
-static int load_conf(const char *path, conf_t *c) {
-    memset(c, 0, sizeof(*c));
-    snprintf(c->serial, sizeof(c->serial), "/dev/ttyS1");
-    snprintf(c->logpath, sizeof(c->logpath), "/var/log/humidctl.log");
-    c->rh_low = 55; c->rh_high = 60; c->rh_stop = 63; c->poll_sec = 90;
-    c->plug_siid = 2; c->plug_piid = 1; c->temp_off = 27; c->temp_on = 25; c->plug_gap_sec = 60;
-    snprintf(c->state_path, sizeof(c->state_path), "/data/humidctl.state");
-    FILE *f = fopen(path, "r");
-    if (!f) {
-        fprintf(stderr, "[humidctl] conf %s: %s\n", path, strerror(errno));
-        return -1;
-    }
-    char line[MAXLINE];
-    while (fgets(line, sizeof(line), f)) {
-        trim(line);
-        if (!line[0] || line[0] == '#') continue;
-        char *eq = strchr(line, '=');
-        if (!eq) continue;
-        *eq = 0;
-        char *k = line, *v = eq + 1;
-        trim(k); trim(v);
-        if (!strcmp(k, "serial")) { snprintf(c->serial, sizeof(c->serial), "%s", v); }
-        else if (!strcmp(k, "sensor_mac")) { snprintf(c->sensor_mac, sizeof(c->sensor_mac), "%s", v); }
-        else if (!strcmp(k, "sensor_bindkey")) {
-            int n = unhex(v, c->sensor_bindkey, 16);
-            c->have_bindkey = (n == 16);
-        }
-        else if (!strcmp(k, "humidifier_mac")) { snprintf(c->humidifier_mac, sizeof(c->humidifier_mac), "%s", v); }
-        else if (!strcmp(k, "humidifier_token")) {
-            int n = unhex(v, c->humidifier_token, 16);
-            c->have_token = (n > 0); c->token_len = n;
-        }
-        else if (!strcmp(k, "rh_low")) c->rh_low = atoi(v);
-        else if (!strcmp(k, "rh_high")) c->rh_high = atoi(v);
-        else if (!strcmp(k, "rh_stop")) c->rh_stop = atoi(v);
-        else if (!strcmp(k, "poll_sec")) c->poll_sec = atoi(v);
-        else if (!strcmp(k, "log")) snprintf(c->logpath, sizeof(c->logpath), "%s", v);
-        else if (!strcmp(k, "plug_ip")) snprintf(c->plug_ip, sizeof(c->plug_ip), "%s", v);
-        else if (!strcmp(k, "plug_token")) { int n = unhex(v, c->plug_token, 16); c->have_plug_token = (n == 16); }
-        else if (!strcmp(k, "plug_did")) { c->plug_did = (unsigned int)strtoul(v, NULL, 10); c->have_plug_did = (c->plug_did != 0); }
-        else if (!strcmp(k, "plug_siid")) c->plug_siid = atoi(v);
-        else if (!strcmp(k, "plug_piid")) c->plug_piid = atoi(v);
-        else if (!strcmp(k, "temp_off")) c->temp_off = atoi(v);
-        else if (!strcmp(k, "temp_on")) c->temp_on = atoi(v);
-        else if (!strcmp(k, "plug_gap_sec")) c->plug_gap_sec = atoi(v);
-        else if (!strcmp(k, "state") || !strcmp(k, "state_file")) snprintf(c->state_path, sizeof(c->state_path), "%s", v);
-    }
-    fclose(f);
-    return 0;
 }
 
 static int cmd_res(bg_t *b, int cls, int id, const uint8_t *pl, size_t plen) {
@@ -276,7 +187,7 @@ static int cmd_read41(conf_t *c) {
         mible_t m;
         printf("attempt %d/%d: connect addr_type=%d mac=%012llx\n", i + 1, attempts, at, (unsigned long long)mac);
         fflush(stdout);
-        int r = mible_connect(&m, &bg, mac, at, 26000);
+        int r = mible_connect(&m, &bg, mac, at, 55000);
         if (r == 0) {
             printf("connected: conn=%d\n", m.conn);
             fflush(stdout);
@@ -327,7 +238,7 @@ static int cmd_write41(conf_t *c, int target) {
         mible_t m;
         printf("attempt %d/6: connect addr_type=%d\n", i + 1, at);
         fflush(stdout);
-        int r = mible_connect(&m, &bg, mac, at, 26000);
+        int r = mible_connect(&m, &bg, mac, at, 55000);
         if (r != 0) { printf("connect fail r=%d\n", r); mible_disconnect(&m);
             if (i < 5) { printf("wait 7s\n"); fflush(stdout); sleep(7); }
             cmd_res(&bg, 0x03, 0x03, NULL, 0);
@@ -407,9 +318,9 @@ static int decide_level(const conf_t *c, int rh, int cur) {
 }
 
 /* 扫 30s 窗口统计 humidifier 的 adv 数；返回条数（-1=扫描配置失败），*rssi 给最后一条 */
-static int scan_window_for_humi(bg_t *bg, uint64_t humi_mac, int secs, int *rssi_out) {
+static int scan_window_for_humi(bg_t *bg, uint64_t humi_mac, int secs, int *rssi_out, int *nonconn_out) {
     if (start_scan(bg) != 0) return -1;
-    int cnt = 0, rssi = 0;
+    int cnt = 0, rssi = 0, nonconn = 0;
     uint64_t end = now_ms() + (uint64_t)secs * 1000;
     for (;;) {
         int remain = (int)(end - now_ms());
@@ -419,14 +330,24 @@ static int scan_window_for_humi(bg_t *bg, uint64_t humi_mac, int secs, int *rssi
         if (r < 0) break;
         if (r == 0) continue;
         if (!pkt.is_evt || pkt.cls != 0x03) continue;
-        uint64_t addr = 0; int rr = 0;
-        if (pkt.id == 0x04 && pkt.plen >= 18) { addr = bg_mac_u64(pkt.payload + 1); rr = (int8_t)pkt.payload[13]; }
-        else if (pkt.id == 0x00 && pkt.plen >= 11) { addr = bg_mac_u64(pkt.payload + 2); rr = (int8_t)pkt.payload[0]; }
+        uint64_t addr = 0; int rr = 0, evt = 0, ext = 0;
+        if (pkt.id == 0x04 && pkt.plen >= 18) { ext = 1; addr = bg_mac_u64(pkt.payload + 1); rr = (int8_t)pkt.payload[13]; evt = pkt.payload[0]; }
+        else if (pkt.id == 0x00 && pkt.plen >= 11) { ext = 0; addr = bg_mac_u64(pkt.payload + 2); rr = (int8_t)pkt.payload[0]; evt = pkt.payload[1]; }
         else continue;
-        if (addr == humi_mac) { cnt++; rssi = rr; if (cnt >= 1) break; /* ★ 命中即停（adv>=1 就 connect）：设备一出现就去连，别等第二条/窗口走完 */ }
+        if (addr != humi_mac) continue;
+        g_humi_last_seen = time(NULL);
+        /* packet_type（Silabs BGAPI：bits0..2 是枚举，不是 HCI 位域）：
+         *   000=Connectable scannable undirected / 001=Connectable undirected / 010=Scannable undirected
+         *   011=Non-connectable non-scannable / 100=Scan Response；bit7=1 表示 extended PDUs
+         * → 0x00 = connectable（可连）！见 docs.silabs.com/bluetooth/2.10/bluetooth-api/le-gap */
+        int pt = evt & 7;
+        int connectable = (pt == 0 || pt == 1);   /* 000/001 才可连 */
+        if (connectable) { cnt++; rssi = rr; if (cnt >= 1) break; }
+        else nonconn++;
     }
     cmd_res(bg, 0x03, 0x03, NULL, 0);
     if (rssi_out) *rssi_out = rssi;
+    if (nonconn_out) *nonconn_out = nonconn;
     return cnt;
 }
 
@@ -434,14 +355,14 @@ static int scan_window_for_humi(bg_t *bg, uint64_t humi_mac, int secs, int *rssi
  * connect -14（等 opened 超时）→ 回扫描等下一窗口（不死等 26s×6）。返回 0=连上已登录 */
 static int connect_and_login(conf_t *c, bg_t *bg, mible_t *m, uint64_t humi_mac) {
     for (int round = 0; round < 8; round++) {
-        int rssi = 0;
-        int cnt = scan_window_for_humi(bg, humi_mac, 30, &rssi);
+        int rssi = 0, nonconn = 0;
+        int cnt = scan_window_for_humi(bg, humi_mac, 30, &rssi, &nonconn);
         if (cnt < 0) { plog("scan_window failed"); sleep(3); continue; }
-        if (cnt < 1) { plog("window: humi adv=0 → next window"); continue; }
+        if (cnt < 1) { plog("window: humi connectable adv=0 (nonconn=%d) → next window", nonconn); continue; }
         /* 命中：连 3 次（每次 26s，gap 6s，addr_type=0）；失败都已 close + end_procedure */
         for (int attempt = 0; attempt < 3; attempt++) {
             plog("window: humi adv=%d rssi=%d → connect addr_type=0 (round %d attempt %d/%d)", cnt, rssi, round + 1, attempt + 1, 3);
-            int cr = mible_connect(m, bg, humi_mac, 0, 26000);
+            int cr = mible_connect(m, bg, humi_mac, 0, 55000);
             if (cr == 0) {
                 plog("connected conn=%d", m->conn);
                 int lr = mible_login(m, c->humidifier_token, c->token_len, 8000);
@@ -459,6 +380,104 @@ static int connect_and_login(conf_t *c, bg_t *bg, mible_t *m, uint64_t humi_mac)
 }
 
 /* 主循环（daemon） */
+
+
+/* 命令文件（/var/run/humidctl.cmd）：workmode= / level=；一次执行、执行后文件已删 */
+static int process_cmdfile(conf_t *c, bg_t *bg, uint64_t humi_mac, int *cur) {
+    cmd_t cmd;
+    if (cmd_load(c->cmdfile, &cmd) != 1) return 0;
+    snprintf(g_last_cmd, sizeof(g_last_cmd), "%s", cmd.workmode >= 0 ? "workmode" : "level");
+    g_last_cmd_ts = (long)time(NULL);
+    g_last_cmd_result[0] = 0;
+    g_last_cmd_observed = -1;
+    plog("CMD received workmode=%d level=%d", cmd.workmode, cmd.level);
+    mible_t m;
+    if (connect_and_login(c, bg, &m, humi_mac) != 0) {
+        plog("CMD %s result=fail reason=connect", g_last_cmd);
+        snprintf(g_last_cmd_result, sizeof(g_last_cmd_result), "fail");
+        return 1;
+    }
+    mible_props_t pr;
+    if (mible_read_props(&m, &pr, 15000) == 0) {
+        if (pr.have[1]) *cur = pr.val[1];
+        if (pr.have[2]) g_level42 = pr.val[2];
+        state_save(c->state_path, *cur);
+    }
+    int all_ok = 1;
+    if (cmd.workmode >= 0) {
+        int wr = mible_write_workmode(&m, cmd.workmode, 8000);
+        int obs = -1;
+        if (wr == 0) {
+            uint64_t t0 = now_ms();
+            while (now_ms() - t0 < 30000 && !m.closed) {
+                mible_props_t p2;
+                if (mible_read_props(&m, &p2, 8000) == 0) {
+                    if (p2.have[1]) obs = p2.val[1];
+                    if (p2.have[2]) g_level42 = p2.val[2];
+                }
+                if (obs == cmd.workmode) break;
+            }
+        }
+        int ok1 = (obs == cmd.workmode);
+        plog("CMD workmode=%d result=%s observed=%d wr=%d (step=%d)", cmd.workmode, ok1 ? "ok" : "fail", obs, wr, m.last_err_step);
+        if (ok1) { *cur = obs; state_save(c->state_path, *cur); } else all_ok = 0;
+        g_last_cmd_observed = obs;
+    }
+    if (cmd.level >= 0) {
+        int wr = mible_write_u8(&m, 4, 2, cmd.level, 8000);
+        int obs = -1;
+        if (wr == 0) {
+            uint64_t t0 = now_ms();
+            while (now_ms() - t0 < 30000 && !m.closed) {
+                mible_props_t p2;
+                if (mible_read_props(&m, &p2, 8000) == 0) {
+                    if (p2.have[2]) obs = p2.val[2];
+                    if (p2.have[1]) *cur = p2.val[1];
+                }
+                if (obs == cmd.level) break;
+            }
+        }
+        int ok2 = (obs == cmd.level);
+        plog("CMD level=%d result=%s observed=%d wr=%d (step=%d)", cmd.level, ok2 ? "ok" : "fail", obs, wr, m.last_err_step);
+        if (ok2) { g_level42 = obs; state_save(c->state_path, *cur); } else all_ok = 0;
+        g_last_cmd_observed = obs;
+    }
+    snprintf(g_last_cmd_result, sizeof(g_last_cmd_result), "%s", all_ok ? "ok" : "fail");
+    mible_disconnect(&m);
+    return 1;
+}
+
+/* 状态文件（网页面板读）：单行 key=value；原子写；/var/run 不可写时回退 /tmp/humidctl.status */
+static void write_status(const conf_t *c, int rh, int cur, int plug_on, int plug_ok,
+                         int temp_dc, int have_temp, int sensor_adv, int humi_adv, int rssi) {
+    if (!c->status_path[0]) return;
+    char path[160];
+    snprintf(path, sizeof(path), "%s", c->status_path);
+    char tmp[200];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) {
+        snprintf(path, sizeof(path), "/tmp/humidctl.status");
+        snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+        f = fopen(tmp, "w");
+        if (!f) return;
+    }
+    {
+        char tsbuf[16];
+        if (have_temp) snprintf(tsbuf, sizeof(tsbuf), "%.1f", temp_dc / 10.0);
+        else snprintf(tsbuf, sizeof(tsbuf), "unknown");
+        fprintf(f, "ts=%ld rh=%d temp=%s cur=%d plug=%s auto_humidifier=%d auto_plug=%d sensor_adv=%d humi_adv=%d rssi=%d rh_low=%d rh_high=%d rh_stop=%d temp_off=%d temp_on=%d humi_last_seen=%ld sensor_last_seen=%ld level=%d last_cmd=%s last_cmd_result=%s last_cmd_ts=%ld last_cmd_observed=%d\n",
+            (long)time(NULL), rh, tsbuf, cur,
+            plug_ok ? (plug_on ? "on" : "off") : "unknown",
+            c->auto_humidifier, c->auto_plug, sensor_adv, humi_adv, rssi,
+            c->rh_low, c->rh_high, c->rh_stop, c->temp_off, c->temp_on,
+            (long)g_humi_last_seen, (long)g_sensor_last_seen, g_level42,
+            g_last_cmd, g_last_cmd_result, g_last_cmd_ts, g_last_cmd_observed);
+    }
+    fclose(f);
+    rename(tmp, path);
+}
+
 static int cmd_run(conf_t *c) {
     {
         /* app_monitor 只看 /tmp/bt_dont_need_startup 是否存在（见 ble-probe 笔记） */
@@ -490,8 +509,20 @@ static int cmd_run(conf_t *c) {
     miio_t plug;
     int plug_ok = 0, plug_on = -1;
     uint64_t plug_last_cmd_ms = 0;
-    int plug_wanted = (c->plug_ip[0] && c->have_plug_token);
     for (;;) {
+        {   /* 每轮重读 conf：网页改阈值/开关立即生效（失败保留旧值） */
+            conf_t nc;
+            if (load_conf(c->path, &nc) == 0) {
+                int oh = c->auto_humidifier, op = c->auto_plug;
+                *c = nc;
+                if (c->auto_humidifier != oh || c->auto_plug != op)
+                    plog("CONF_RELOAD auto_humidifier=%d auto_plug=%d", c->auto_humidifier, c->auto_plug);
+            } else {
+                plog("CONF_RELOAD failed (keep previous)");
+            }
+        }
+        int plug_wanted = (c->plug_ip[0] && c->have_plug_token);
+        process_cmdfile(c, &bg, humi_mac, &cur);
         /* 1) 扫描收湿度（最多 75s），同时记录 humidifier adv 数 */
         int hum_dc = -1, temp_dc = 0, humi_adv = 0, sensor_adv = 0, rssi = 0, have_temp_cycle = 0;
         if (start_scan(&bg) != 0) { plog("start_scan failed"); sleep(5); continue; }
@@ -509,14 +540,14 @@ static int cmd_run(conf_t *c) {
             else if (pkt.id == 0x00 && pkt.plen >= 11) { addr = bg_mac_u64(pkt.payload + 2); rr = (int8_t)pkt.payload[0]; data = pkt.payload + 11; dlen = pkt.plen - 11; }
             else continue;
             if (dlen > 62) dlen = 62;
-            if (addr == humi_mac) humi_adv++;
+            if (addr == humi_mac) { humi_adv++; g_humi_last_seen = time(NULL); }
             if (addr == sensor_mac) {
-                sensor_adv++; rssi = rr;
+                sensor_adv++; rssi = rr; g_sensor_last_seen = time(NULL);
                 mibeacon_t m;
                 if (mibeacon_decode_adv(data, dlen, c->have_bindkey ? c->sensor_bindkey : NULL, &m) == 0) {
                     if (m.have_hum) hum_dc = m.hum_dc;
                     if (m.have_temp) { temp_dc = m.temp_dc; have_temp_cycle = 1; }
-                    if (hum_dc >= 0) break;
+                    if (hum_dc >= 0 && have_temp_cycle) break; /* 湿度+温度都拿到才跳出；仍受 75s 超时约束 */
                 }
             }
         }
@@ -527,10 +558,23 @@ static int cmd_run(conf_t *c) {
             sleep(10); continue;
         }
         int rh = (hum_dc + 5) / 10;
-        plog("RH rh=%d temp=%.1f cur=%d sensor_adv=%d rssi=%d humi_adv=%d", rh, have_last_temp ? last_temp_dc / 10.0 : -99.0, cur, sensor_adv, rssi, humi_adv);
+        {
+            char rht[16];
+            if (have_last_temp) snprintf(rht, sizeof(rht), "%.1f", last_temp_dc / 10.0);
+            else snprintf(rht, sizeof(rht), "unknown");
+            plog("RH rh=%d temp=%s cur=%d sensor_adv=%d rssi=%d humi_adv=%d", rh, rht, cur, sensor_adv, rssi, humi_adv);
+        }
 
         /* 温度 → 插座（miIO，UDP 54321） */
-        if (plug_wanted) {
+        if (plug_wanted && !c->auto_plug) {
+            char ptbuf[16];
+            if (have_last_temp) snprintf(ptbuf, sizeof(ptbuf), "%.1f", last_temp_dc / 10.0);
+            else snprintf(ptbuf, sizeof(ptbuf), "unknown");
+            plog("PLUG ts=%llu temp=%s cur=%s action=none result=feature_disabled",
+                 (unsigned long long)now_ms(), ptbuf,
+                 plug_ok ? (plug_on ? "on" : "off") : "unknown");
+        }
+        if (plug_wanted && c->auto_plug) {
             if (!plug_ok) {
                 if (miio_open(&plug, c->plug_ip, c->plug_token) == 0) {
                     if (c->have_plug_did) plug.did_override = c->plug_did;
@@ -564,12 +608,23 @@ static int cmd_run(conf_t *c) {
             }
         }
 
+        if (!c->auto_humidifier) {
+            plog("RUN ts=%llu rh=%d target=null cur=%d action=none result=humidifier_disabled", (unsigned long long)now_ms(), rh, cur);
+        } else {
         /* 2) 未知当前档位 → 连一次读 4.1 */
         if (cur < 0) {
             mible_t m;
             if (connect_and_login(c, &bg, &m, humi_mac) == 0) {
                 int wm = -1;
-                if (mible_read41(&m, &wm, 15000) == 0) { cur = wm; plog("current 4.1=%d", cur); state_save(c->state_path, cur); }
+                {
+                    mible_props_t pr;
+                    if (mible_read_props(&m, &pr, 15000) == 0) {
+                        cur = pr.val[1]; wm = cur;
+                        if (pr.have[2]) g_level42 = pr.val[2];
+                        plog("current 4.1=%d level42=%d", cur, pr.have[2] ? pr.val[2] : -1);
+                        state_save(c->state_path, cur);
+                    }
+                }
                 mible_disconnect(&m);
             }
             if (cur < 0) { plog("RUN rh=%d target=null cur=-1 action=none result=cannot_read_cur", rh); sleep(5); continue; }
@@ -582,7 +637,15 @@ static int cmd_run(conf_t *c) {
             mible_t m;
             if (connect_and_login(c, &bg, &m, humi_mac) == 0) {
                 int wm = -1;
-                if (mible_read41(&m, &wm, 15000) == 0) { cur = wm; state_save(c->state_path, cur); target = decide_level(c, rh, cur); }
+                {
+                    mible_props_t pr;
+                    if (mible_read_props(&m, &pr, 15000) == 0) {
+                        cur = pr.val[1]; wm = cur;
+                        if (pr.have[2]) g_level42 = pr.val[2];
+                        state_save(c->state_path, cur);
+                        target = decide_level(c, rh, cur);
+                    }
+                }
                 int action_ok = 0, observed = -1;
                 if (target == cur) {
                     plog("RUN rh=%d target=%d cur=%d action=read result=no_change_after_reread", rh, target, cur);
@@ -594,7 +657,7 @@ static int cmd_run(conf_t *c) {
                         uint64_t t0 = now_ms();
                         while (now_ms() - t0 < 90000 && !m.closed) {
                             int w2 = -1;
-                            if (mible_read41(&m, &w2, 8000) == 0) observed = w2;
+                            { mible_props_t p2; if (mible_read_props(&m, &p2, 8000) == 0) { observed = p2.val[1]; if (p2.have[2]) g_level42 = p2.val[2]; } }
                             if (observed == target) break;
                             usleep(3000000);
                         }
@@ -608,8 +671,14 @@ static int cmd_run(conf_t *c) {
                 plog("RUN ts=%llu rh=%d target=%d cur=%d action=connect_failed result=FAIL", (unsigned long long)now_ms(), rh, target, cur);
             }
         }
+        } /* end auto_humidifier */
+        write_status(c, rh, cur, plug_on, plug_ok, last_temp_dc, have_last_temp, sensor_adv, humi_adv, rssi);
         plog("sleep %ds", c->poll_sec);
-        sleep((unsigned)c->poll_sec);
+        { int poll = c->poll_sec; if (poll < 1) poll = 1;
+          for (int s2 = 0; s2 < poll; s2++) {
+              if (process_cmdfile(c, &bg, humi_mac, &cur)) break;
+              sleep(1);
+          } }
     }
     return 0;
 }

@@ -39,7 +39,8 @@ typedef struct {
 } mible_t;
 
 /* 连接设备（mac 为 48bit 值）。返回 0 成功（m->conn 有效），<0 失败。
- * 超时由 timeout_ms 控制（芯片自身 20s 窗口）；失败时已发 le_connection_close + end_procedure。*/
+ * 超时由 timeout_ms 控制：Silabs 文档说 le_gap_connect 会一直重试、不给事件；-14 是我们自己的超时取消。
+ * 失败时已发 le_connection_close + end_procedure。*/
 int mible_connect(mible_t *m, bg_t *bg, uint64_t mac, int addr_type, int timeout_ms);
 
 /* 断开 + end_procedure（可重复调用） */
@@ -48,11 +49,18 @@ void mible_disconnect(mible_t *m);
 /* 19 步握手（token 12B / 16B）。返回 0=登录成功（keys 可用），<0 失败；m->last_err_step=步骤号 */
 int mible_login(mible_t *m, const uint8_t *token, int token_len, int step_timeout_ms);
 
+typedef struct { int have[32]; int val[32]; } mible_props_t; /* 4.x piid → 值（uint8/uint16/uint32 已解） */
+
+/* 读 4.x 快照：成功（含 4.1）返回 0；out 可拿 4.1(piid1)、4.2(piid2) 等。 */
+int mible_read_props(mible_t *m, mible_props_t *out, int timeout_ms);
+
 /* 读 4.1（业务 records 快照）。返回 0=拿到 4.1 值（*wm），<0 失败/超时。
  * 会自动写 CCCD(0x0022/0x0025)=0100（首次），并对每个 0x0024 推送回 ack(00000300)。 */
 int mible_read41(mible_t *m, int *wm, int timeout_ms);
 
-/* 写 4.1 workmode（4.7 对时为会话第一写？→ 见 mible_sync_time）；返回 0=收到 ACK */
+/* 写任意 4.x u8 属性（type 0x10；siid=4, piid=1/2/…）。返回 0=收到 ACK */
+int mible_write_u8(mible_t *m, int siid, int piid, int value, int timeout_ms);
+/* 写 4.1 workmode（= write_u8(4,1,…)）；返回 0=收到 ACK */
 int mible_write_workmode(mible_t *m, int value, int timeout_ms);
 
 /* 对时写 4.7 unixtime（type 0x50）。会话第一写用。返回 0 成功 */
