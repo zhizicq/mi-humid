@@ -704,7 +704,7 @@ async function gwStatus() {
   const kv = parseKv(r.output);
   if (!('ts' in kv) && !('rh' in kv)) return { ok: false, error: 'no_status' };
   const out = {};
-  for (const k of ['ts', 'rh', 'temp', 'cur', 'plug', 'auto_humidifier', 'auto_plug', 'sensor_adv', 'humi_adv', 'rssi', 'rh_low', 'rh_high', 'rh_stop', 'temp_off', 'temp_on', 'humi_last_seen', 'sensor_last_seen', 'level', 'last_cmd', 'last_cmd_result', 'last_cmd_ts', 'last_cmd_observed']) {
+  for (const k of ['ts', 'rh', 'temp', 'cur', 'plug', 'auto_humidifier', 'auto_plug', 'sensor_adv', 'humi_adv', 'rssi', 'rh_low', 'rh_high', 'rh_stop', 'temp_off', 'temp_on', 'humi_last_seen', 'sensor_last_seen', 'level', 'last_cmd', 'last_cmd_result', 'last_cmd_ts', 'last_cmd_observed', 'battery', 'charging', 'light44', 'displayrh410', 'repeat46', 'targethum43']) {
     if (k in kv) out[k] = (k === 'plug') ? kv[k] : gwNum(kv[k]);
   }
   return { ok: true, status: out };
@@ -911,11 +911,16 @@ function buildDevices(base, status, detail) {
       } else if (live.key === 'humidifier') {
         if (Number.isFinite(st.cur) && st.cur >= 0) d.readings.push({ l: '档位 4.1', v: st.cur });
         if (Number.isFinite(st.level) && st.level >= 0) d.readings.push({ l: '喷雾 4.2', v: st.level, u: '%' });
+        if (Number.isFinite(st.battery) && st.battery >= 0) d.readings.push({ l: '电量', v: st.battery, u: '%' });
       }
       if (Number.isFinite(st.rssi)) { const has = d.readings.some((r) => r.l === 'RSSI'); if (!has) d.readings.push({ l: 'RSSI', v: st.rssi, u: 'dBm' }); }
       d.readingValues = {};
       if (live.key === 'sensor') { if (Number.isFinite(st.temp) && st.temp > -50) d.readingValues['2.1'] = st.temp; if (Number.isFinite(st.rh)) d.readingValues['2.2'] = st.rh; }
-      else if (live.key === 'humidifier') { if (Number.isFinite(st.cur) && st.cur >= 0) d.readingValues['4.1'] = st.cur; if (Number.isFinite(st.level) && st.level >= 0) d.readingValues['4.2'] = st.level; }
+      else if (live.key === 'humidifier') {
+        const put = (id, v, min) => { if (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) && Number(v) >= (min === undefined ? -1000000 : min)) d.readingValues[id] = Number(v); };
+        put('4.1', st.cur, 0); put('4.2', st.level, 0); put('4.3', st.targethum43, 0); put('4.4', st.light44, 0);
+        put('4.6', st.repeat46, 0); put('4.8', st.battery, 0); put('4.9', st.charging, 0); put('4.10', st.displayrh410, 0);
+      }
     }
     if (!detail) d.typeLabel = d.type === 'mijia' ? ('米家' + (d.link === 'ble' ? ' · 蓝牙' : ' · WiFi')) : '其他蓝牙';
     return d;
@@ -1319,6 +1324,15 @@ function deviceDetailPage(dev, vals) {
 
   const widget = (it, cur) => {
     let input = '';
+    let curNote = '';
+    if (it.type === 'enum') {
+      const vv = (it.values || []).find((v) => String(v.value) === String(cur));
+      curNote = (cur === undefined || cur === null) ? '当前 —' : ('当前 ' + cur + (vv ? '（' + vv.label + '）' : ''));
+    } else if (it.type === 'number') {
+      curNote = (cur === undefined || cur === null || cur === '') ? '当前 —' : ('当前 ' + cur + (it.unit || ''));
+    } else if (it.type === 'bool') {
+      curNote = (cur === undefined || cur === null) ? '当前 —' : ('当前 ' + ((cur === true || cur === 1 || cur === '1' || cur === 'true') ? '开' : '关'));
+    }
     if (it.type === 'bool') {
       const on = (cur === true || cur === 1 || cur === '1' || cur === 'true');
       input = '<select class="cin" data-id="' + esc(it.id) + '" data-type="bool"><option value="true"' + (on ? ' selected' : '') + '>开</option><option value="false"' + (!on ? ' selected' : '') + '>关</option></select>';
@@ -1335,6 +1349,7 @@ function deviceDetailPage(dev, vals) {
       input = '<input class="cin" type="text" data-id="' + esc(it.id) + '" data-type="' + esc(it.type) + '" value="' + esc(cur === undefined ? '' : cur) + '">';
     }
     return '<div class="ctl"><div class="cl"><b>' + esc(it.label || it.key || it.id) + '</b> <span class="mk">' + esc(it.id) + '</span>'
+      + (curNote ? ' <span class="mk" style="color:#7fb2ff">' + esc(curNote) + '</span>' : '')
       + (it.range ? ' <span class="mk">' + esc(it.range.min + '~' + it.range.max + (it.unit ? ' ' + it.unit : '')) + '</span>' : '')
       + '</div><div class="cr">' + input + ' <button type="button" class="setbtn" data-id="' + esc(it.id) + '">设置</button></div></div>';
   };
@@ -1348,7 +1363,11 @@ function deviceDetailPage(dev, vals) {
     if (!it || doneIds[id]) continue;
     doneIds[id] = 1;
     if (isCtl(it)) ctlHtml.push(widget(it, vmap[id]));
-    else readHtml.push('<div class="rd"><span class="rl">' + esc(it.label || it.id) + '</span><span class="rv">' + esc(fmt(vmap[id])) + (it.unit && vmap[id] !== undefined ? ' ' + esc(it.unit) : '') + '</span><span class="mk">' + esc(it.id) + '</span></div>');
+    else {
+      const hasV = (vmap[id] !== undefined && vmap[id] !== null && vmap[id] !== '');
+      const rvTxt = hasV ? (fmt(vmap[id]) + (it.unit ? ' ' + it.unit : '')) : (dev.link === 'ble' ? '—（需连接后读取）' : '—');
+      readHtml.push('<div class="rd"><span class="rl">' + esc(it.label || it.id) + '</span><span class="rv">' + esc(rvTxt) + '</span><span class="mk">' + esc(it.id) + '</span></div>');
+    }
   }
   const extraCtl = [];
   for (const it of (dev.writable || [])) {
