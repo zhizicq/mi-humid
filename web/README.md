@@ -66,3 +66,7 @@ node web/lan_serve.mjs 8088 /path/out # 可选：显式指定静态根
 面板的实时数据来自网关 telnet（`admin/admin`）：`cat /var/run/humidctl.status` 与 `/data/humidctl.conf`。
 阈值/开关写入用 `sed -i` + `chmod 600` + 回读校验；加湿器手动控制写命令文件 `/var/run/humidctl.cmd`
 （`workmode=N` / `level=N`，由 `humidctl` daemon 每秒检查并执行，详见 `gateway/humidctl/README.md`）。
+
+## 已知限制
+
+- **加湿器 4.3 目标湿度已隐藏**：设备不上报该值（status 的 `targethum43` 长期为 -1），写完也无法回读确认是否生效 → 详情页不显示该项的控件与只读读数；`POST /api/panel/device/set` 对 `4.3` 返回 400 `prop_hidden_4_3_not_reliable`。其余可写项：4.1 `workmode`(0–5)、4.2 `level`(1–100)、4.5 `timer`(1–65535)、4.6 `repeat`(0–255) 走命令文件；4.4 / 4.10 暂只读。

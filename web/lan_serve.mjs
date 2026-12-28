@@ -1099,7 +1099,8 @@ async function setDeviceProp(dev, id, raw) {
   const c = coerceSet(it, raw);
   if (!c.ok) return { ok: false, error: c.error };
   if (dev.link === 'ble') {
-    const map = { '4.1': 'workmode', '4.2': 'level', '4.3': 'targethum', '4.5': 'timer', '4.6': 'repeat' };
+    if (id === '4.3') return { ok: false, error: 'prop_hidden_4_3_not_reliable' }; // 4.3 设备不上报也不可靠：页面已隐藏，写请求拒绝
+    const map = { '4.1': 'workmode', '4.2': 'level', '4.5': 'timer', '4.6': 'repeat' };
     if (map[id]) return await humidifierCmd(map[id], c.value);
     return { ok: false, error: 'ble_prop_unsupported_here' };
   }
@@ -1349,7 +1350,9 @@ function deviceDetailPage(dev, vals) {
   for (const it of all) if (!byId[it.id]) byId[it.id] = it;
   const writableIds = new Set((dev.writable || []).map((x) => x.id));
   const canCtl = dev.link === 'ble' ? true : !!(dev.control && dev.control.path === 'local-miio' && dev.control.canWrite);
-  const bleCtrl = { '4.1': 1, '4.2': 1, '4.3': 1, '4.5': 1, '4.6': 1 };
+  // 4.3 目标湿度：设备不上报（targethum43 长期未读到）/写完也无法读回确认 → 不在页面暴露（隐藏），后端拒绝
+  const bleCtrl = { '4.1': 1, '4.2': 1, '4.5': 1, '4.6': 1 };
+  const hideIds = (dev.link === 'ble') ? { '4.3': 1 } : {};
   const isCtl = (it) => canCtl && writableIds.has(it.id) && (dev.link !== 'ble' || bleCtrl[it.id]);
   const fmt = (v) => (v === undefined || v === null || v === '') ? '—' : String(v);
 
@@ -1391,6 +1394,7 @@ function deviceDetailPage(dev, vals) {
   const doneIds = {};
   for (const id of rec) {
     if (String(id).startsWith('a:')) continue;
+    if (hideIds[id]) { doneIds[id] = 1; continue; }
     const it = byId[id];
     if (!it || doneIds[id]) continue;
     doneIds[id] = 1;
@@ -1404,7 +1408,7 @@ function deviceDetailPage(dev, vals) {
   }
   const extraCtl = [];
   for (const it of (dev.writable || [])) {
-    if (doneIds[it.id] || !isCtl(it)) continue;
+    if (hideIds[it.id] || doneIds[it.id] || !isCtl(it)) continue;
     doneIds[it.id] = 1;
     extraCtl.push(widget(it, vmap[it.id]));
   }
@@ -1412,7 +1416,7 @@ function deviceDetailPage(dev, vals) {
   const valsMeta = (vals && vals.source) ? ('值来源: ' + vals.source) : '';
   const errs = (vals && vals.errors && vals.errors.length) ? '<div class="warnbox">读取部分属性失败：' + esc(vals.errors.join(', ')) + '</div>' : '';
   let ctlNote = canCtl ? '' : '<div class="warnbox">该设备在本页面暂不支持控制（control.path ' + esc(dev.control ? dev.control.path : '无控制矩阵') + '）。</div>';
-  if (/humidifier/i.test(String(dev.model || ''))) ctlNote += '<div class="warnbox">提示：若 auto_humidifier=1，下一轮自动逻辑可能按阈值把档位（4.1）改回；喷雾大小/目标湿度/定时/重复等手动设置不受阈值影响。</div>';
+  if (/humidifier/i.test(String(dev.model || ''))) ctlNote += '<div class="warnbox">提示：若 auto_humidifier=1，下一轮自动逻辑可能按阈值把档位（4.1）改回；喷雾大小/定时/重复等手动设置不受阈值影响。</div>';
   const didJson = JSON.stringify(dev.did || '').replace(/</g, '\\u003c');
 
   const cli = `
@@ -1471,7 +1475,7 @@ document.querySelectorAll('.setbtn').forEach(function(b){
     + (extraCtl.length ? '<details><summary class="meta">更多可写项（' + extraCtl.length + '）</summary>' + extraCtl.join('') + '</details>' : '')
     + '<div class="msg" id="m_dev"></div>'
     + '<h2>只读信息</h2>' + (readHtml.length ? readHtml.join('') : '<div class="meta">暂无读数</div>')
-    + (dev.displayNote ? '<div class="logi">' + esc(dev.displayNote) + '</div>' : '')
+    + ((dev.displayNote ? String(dev.displayNote).replace(/\s*\/\s*目标湿度\s*4\.3\s*/g, ' / ') : '') ? '<div class="logi">' + esc(String(dev.displayNote).replace(/\s*\/\s*目标湿度\s*4\.3\s*/g, ' / ')) + '</div>' : '')
     + '<script>var DID=' + didJson + ';</script>'
     + '<script>' + cli + '</script>'
     + '</body></html>';
