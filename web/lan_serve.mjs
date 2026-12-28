@@ -704,7 +704,7 @@ async function gwStatus() {
   const kv = parseKv(r.output);
   if (!('ts' in kv) && !('rh' in kv)) return { ok: false, error: 'no_status' };
   const out = {};
-  for (const k of ['ts', 'rh', 'temp', 'cur', 'plug', 'auto_humidifier', 'auto_plug', 'sensor_adv', 'humi_adv', 'rssi', 'rh_low', 'rh_high', 'rh_stop', 'temp_off', 'temp_on', 'humi_last_seen', 'sensor_last_seen', 'level', 'last_cmd', 'last_cmd_result', 'last_cmd_ts', 'last_cmd_observed', 'battery', 'charging', 'light44', 'displayrh410', 'repeat46', 'targethum43']) {
+  for (const k of ['ts', 'rh', 'temp', 'cur', 'plug', 'auto_humidifier', 'auto_plug', 'sensor_adv', 'humi_adv', 'rssi', 'rh_low', 'rh_high', 'rh_stop', 'temp_off', 'temp_on', 'humi_last_seen', 'sensor_last_seen', 'level', 'last_cmd', 'last_cmd_result', 'last_cmd_ts', 'last_cmd_observed', 'battery', 'charging', 'light44', 'displayrh410', 'repeat46', 'targethum43', 'last_read_ts']) {
     if (k in kv) out[k] = (k === 'plug') ? kv[k] : gwNum(kv[k]);
   }
   return { ok: true, status: out };
@@ -1062,6 +1062,22 @@ async function humidifierCmd(kind, value) {
   return { ok: true, sent: line, last_cmd: s.last_cmd, last_cmd_ts: s.last_cmd_ts, last_cmd_result: s.last_cmd_result, cur: s.cur, level: s.level, observed: s.last_cmd_observed };
 }
 
+let lastRefreshReqAt = 0;
+function maybeRequestRefresh(status) {
+  if (!status) return;
+  const hasLr = Object.prototype.hasOwnProperty.call(status, 'last_read_ts');
+  if (!hasLr) return; // daemon 还没提供该字段 → 跳过
+  const lr = Number(status.last_read_ts);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (Number.isFinite(lr) && lr > 0 && (nowSec - lr) <= 300) return; // 读数足够新
+  const nowMs = Date.now();
+  if (nowMs - lastRefreshReqAt < 45000) return; // 冷却 45s
+  const lc = Number(status.last_cmd_ts);
+  if (Number.isFinite(lc) && lc > 0 && (nowSec - lc) < 30) return; // 刚有命令，别覆盖
+  lastRefreshReqAt = nowMs;
+  telnetExec(["echo 'refresh=1' > /var/run/humidctl.cmd"]).catch(() => {});
+}
+
 async function setDeviceProp(dev, id, raw) {
   const it = itemById(dev, id);
   if (!it) return { ok: false, error: 'unknown_prop' };
@@ -1365,7 +1381,8 @@ function deviceDetailPage(dev, vals) {
     if (isCtl(it)) ctlHtml.push(widget(it, vmap[id]));
     else {
       const hasV = (vmap[id] !== undefined && vmap[id] !== null && vmap[id] !== '');
-      const rvTxt = hasV ? (fmt(vmap[id]) + (it.unit ? ' ' + it.unit : '')) : (dev.link === 'ble' ? '—（需连接后读取）' : '—');
+      let rvTxt = hasV ? (fmt(vmap[id]) + (it.unit ? ' ' + it.unit : '')) : (dev.link === 'ble' ? '—（需连接后读取）' : '—');
+      if (hasV && it.id === '4.9' && String(vmap[id]) === '2') rvTxt = '2（充电中）';
       readHtml.push('<div class="rd"><span class="rl">' + esc(it.label || it.id) + '</span><span class="rv">' + esc(rvTxt) + '</span><span class="mk">' + esc(it.id) + '</span></div>');
     }
   }
@@ -1662,6 +1679,7 @@ const server = http.createServer((req, res) => {
       try { id = decodeURIComponent(id); } catch { /* keep */ }
       const r = await findMergedDevice(id);
       if (!r.dev) return send(404, 'text/html; charset=utf-8', deviceNotFoundPage(id));
+      if (/humidifier/i.test(String(r.dev.model || '')) && r.g && r.g.ok) maybeRequestRefresh(r.g.status);
       const vals = await deviceValues(r.dev);
       return send(200, 'text/html; charset=utf-8', deviceDetailPage(r.dev, vals));
     })().catch((e) => send(500, 'text/html; charset=utf-8', '<pre>' + esc(String((e && e.message) || e)) + '</pre>'));
@@ -1721,6 +1739,7 @@ const server = http.createServer((req, res) => {
       const arr = await Promise.all([gwStatus(), gwConf()]);
       const base = await readPanelDevices();
       const g = arr[0], c = arr[1];
+      maybeRequestRefresh(g && g.ok ? g.status : null);
       const list = buildDevices(base, (g && g.ok && g.status) || {}, false).map(forList);
       return send(200, 'text/html; charset=utf-8', panelPage({ x, g, c, devices: { source: base.source, checkedAt: base.checkedAt || null, devices: list } }));
     }).catch(() => send(200, 'text/html; charset=utf-8', panelPage({ x: { ok: false, needLogin: false, reason: 'network' }, g: { ok: false }, c: { ok: false }, devices: { source: 'none', devices: [] } })));
