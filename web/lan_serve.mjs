@@ -96,41 +96,99 @@ function listEntries(dir) {
 }
 
 const CSS = `
-:root{color-scheme:dark}
-body{margin:0;padding:24px 18px 40px;background:#0f1115;color:#e6e8ee;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC",sans-serif}
-h1{font-size:19px;margin:0 0 4px;font-weight:600}
-.meta{color:#8b93a7;font-size:13px;margin-bottom:18px}
+:root{color-scheme:dark;--bg:#0b0e14;--card:rgba(255,255,255,.045);--card2:rgba(255,255,255,.03);--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.17);--txt:#e8ecf5;--muted:#8b93a7;--dim:#6d7484;--accent:#5b8cff;--accent2:#22d3ee;--ok:#3ddc97;--warn:#ffc14d;--bad:#ff6b6b;--r:16px}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;padding:0 18px 48px;min-height:100vh;color:var(--txt);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;background-color:#0b0e14;background-image:radial-gradient(900px 480px at 12% -8%,rgba(59,130,246,.18),transparent 60%),radial-gradient(760px 420px at 92% 4%,rgba(34,211,238,.12),transparent 55%)}
+.page{max-width:1100px;margin:0 auto}
+.topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 0;margin-bottom:4px;background:linear-gradient(180deg,rgba(11,14,20,.96),rgba(11,14,20,.72) 70%,rgba(11,14,20,0));backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:16px;color:var(--txt);text-decoration:none;letter-spacing:.2px}
+.brand .dot{width:10px;height:10px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 0 14px rgba(91,140,255,.85)}
+.topnav{display:flex;gap:6px;flex-wrap:wrap}
+.topnav a{padding:7px 13px;border-radius:999px;font-size:13.5px;color:var(--muted);border:1px solid transparent;text-decoration:none;transition:.15s}
+.topnav a:hover{color:var(--txt);background:var(--card);border-color:var(--line)}
+.topnav a.on{color:#fff;border-color:rgba(91,140,255,.55);background:linear-gradient(135deg,rgba(91,140,255,.28),rgba(34,211,238,.16))}
+h1{font-size:24px;font-weight:700;letter-spacing:.2px;margin:16px 0 4px}
+h2{font-size:14px;font-weight:650;letter-spacing:.4px;color:#cbd5ea;margin:26px 0 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.meta{color:var(--muted);font-size:13px;margin:2px 0 12px}
+.meta b{color:#cbd5ea}
+a{color:#8fb5ff;text-decoration:none}
+a:hover{color:#bcd2ff}
+code{background:#121a28;border:1px solid var(--line);padding:1px 6px;border-radius:6px;color:#b9c2d6;font-size:12.5px}
 ul{list-style:none;margin:0;padding:0}
-li{padding:11px 2px;border-bottom:1px solid #1e222b}
-a{color:#7fb2ff;text-decoration:none}
-a:hover{text-decoration:underline}
+footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 8px 30px rgba(0,0,0,.18)}
+.pad{padding:16px 18px}
+.grid{display:grid;gap:14px}
+.cols{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.two{grid-template-columns:1fr 1fr}
+.tile{display:block;padding:18px;color:var(--txt);text-decoration:none;transition:.18s}
+.tile:hover{transform:translateY(-2px);border-color:var(--line2);box-shadow:0 14px 34px rgba(0,0,0,.32);color:var(--txt)}
+.tile .ic{font-size:22px;margin-bottom:8px}
+.tile b{display:block;font-size:17px;margin-bottom:4px}
+.tile span{font-size:13px;color:var(--muted)}
+.pills{display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pill{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--line);white-space:nowrap}
+.pill.ok{color:#8bffcf;background:rgba(61,220,151,.12);border-color:rgba(61,220,151,.38)}
+.pill.off{color:#93a0b5;background:rgba(255,255,255,.04)}
+.pill.busy{color:#ffd47a;background:rgba(255,193,77,.14);border-color:rgba(255,193,77,.4)}
+.pill.mj{color:#9fbcff;background:rgba(91,140,255,.13);border-color:rgba(91,140,255,.35)}
+.pill.ble{color:#8ce6ff;background:rgba(34,211,238,.1);border-color:rgba(34,211,238,.32)}
+.pill.warn{color:#ffd47a;background:rgba(255,193,77,.12);border-color:rgba(255,193,77,.35)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+button,.btn{font:inherit;font-size:14px;font-weight:600;color:#fff;border:0;border-radius:10px;padding:9px 16px;cursor:pointer;background:linear-gradient(135deg,#5b8cff,#3b6fe0);transition:.15s;display:inline-block;text-decoration:none}
+button:hover,.btn:hover{filter:brightness(1.08);color:#fff}
+button:active,.btn:active{transform:scale(.97)}
+button.ghost,.btn.ghost{background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--txt)}
+input,select,textarea{font:inherit;font-size:14px;color:var(--txt);background:#0e1522;border:1px solid #263041;border-radius:10px;padding:9px 11px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,140,255,.16)}
+input[type=number]{width:88px}
+.msg{min-height:18px;font-size:13px;color:var(--muted);margin-top:8px}
+.msg.ok{color:#6ff0b5}.msg.err{color:#ff8f8f}
+.warnbox{margin:12px 0;padding:11px 14px;border:1px solid rgba(255,193,77,.35);border-radius:12px;background:rgba(255,193,77,.08);color:#ffd88c;font-size:13px}
+.warnbox a{color:#ffe1a6;text-decoration:underline}
+.logi{font-size:12px;color:var(--dim);margin-top:6px;line-height:1.6}
+.list li{display:flex;flex-direction:column;gap:2px;padding:11px 8px;border-bottom:1px solid var(--line);border-radius:10px;transition:.12s}
+.list li:hover{background:rgba(255,255,255,.035)}
+.list li:last-child{border-bottom:0}
+.si{display:block;color:var(--dim);font-size:12px;margin-top:2px}
 .play{font-weight:600;margin-right:10px}
-.dl{font-size:13px;color:#8b93a7;margin-left:8px}
-.si{display:block;color:#6d7484;font-size:12px;margin-top:2px}
-footer{margin-top:22px;color:#6d7484;font-size:12px}
-code{background:#171a21;padding:1px 5px;border-radius:4px;color:#b9c2d6}
+.dl{font-size:13px;color:var(--muted);margin-left:8px}
+.switch{display:inline-flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card2);cursor:pointer;font-size:14px;user-select:none}
+.switch input[type=checkbox]{appearance:none;-webkit-appearance:none;width:42px;height:24px;border-radius:999px;background:#2a3446;position:relative;cursor:pointer;border:0;padding:0;flex:0 0 auto;transition:background .2s;margin:0}
+.switch input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .18s;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.switch input[type=checkbox]:checked{background:linear-gradient(135deg,#5b8cff,#22d3ee)}
+.switch input[type=checkbox]:checked::after{transform:translateX(18px)}
+.switch em{font-style:normal;color:var(--dim);font-size:11.5px;font-family:ui-monospace,monospace}
+.switch.sm{padding:6px 11px;font-size:12.5px;border-radius:10px}
+.switch.sm input[type=checkbox]{width:34px;height:19px}
+.switch.sm input[type=checkbox]::after{width:14px;height:14px;top:2.5px;left:2.5px}
+.switch.sm input[type=checkbox]:checked::after{transform:translateX(15px)}
+@media (max-width:720px){body{padding:0 12px 40px}h1{font-size:20px}.two{grid-template-columns:1fr}.topbar{padding:9px 0}.brand{font-size:15px}.topnav a{padding:6px 10px;font-size:12.5px}}
 `;
+
+function topbar(active) {
+  const items = [['/', '主页', 'home'], ['/iot_control', '家居控制', 'iot'], ['/media', '媒体库', 'media'], ['/dl', '下载', 'dl']];
+  return '<div class="topbar"><a class="brand" href="/"><span class="dot"></span>家庭网关</a><nav class="topnav">'
+    + items.map(([href, label, key]) => '<a' + (active === key ? ' class="on"' : '') + ' href="' + href + '">' + label + '</a>').join('')
+    + '</nav></div>';
+}
 
 function homePage(host) {
   const files = listEntries(ROOT).filter(e => !e.dir).length;
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>网关 / 家庭入口</title><style>${CSS}
-.grid{display:flex;flex-wrap:wrap;gap:14px;margin:18px 0}
-.card{flex:1 1 220px;display:block;padding:18px 16px;border:1px solid #1e222b;border-radius:12px;background:#171a21;color:#e6e8ee;text-decoration:none}
-.card:hover{border-color:#2f6df6}
-.card b{display:block;font-size:17px;margin-bottom:6px;color:#e6e8ee}
-.card span{font-size:13px;color:#8b93a7}
-</style></head>
-<body><h1>网关 / 家庭入口</h1><div class="meta">${esc(host)}</div>
-<div class="grid">
-<a class="card" href="/iot_control"><b>家居控制面板</b><span>网关温湿度 / 阈值 / 自动加湿与插座开关 / 米家与 BLE 设备状态</span></a>
-<a class="card" href="/media"><b>媒体库</b><span>${files} 个文件 · 播放与下载</span></a>
-<a class="card" href="/dl"><b>下载面板</b><span>https / magnet 任务队列</span></a>
-<a class="card" href="/links"><b>播放清单</b><span>仅 mp4，纯文本版 /links.txt</span></a>
+<title>家庭网关</title><style>${CSS}</style></head><body><div class="page">
+${topbar('home')}
+<h1>家庭网关</h1><div class="meta">${esc(host)} · 局域网服务 8088</div>
+<div class="grid cols">
+<a class="card tile" href="/iot_control"><div class="ic">🏠</div><b>家居控制面板</b><span>温湿度 / 阈值 / 自动加湿与升温 / 米家与 BLE 设备</span></a>
+<a class="card tile" href="/media"><div class="ic">🎬</div><b>媒体库</b><span>${files} 个文件 · 播放与下载</span></a>
+<a class="card tile" href="/dl"><div class="ic">⬇️</div><b>下载面板</b><span>https / magnet 任务队列</span></a>
+<a class="card tile" href="/links"><div class="ic">🔗</div><b>播放清单</b><span>仅 mp4 · 纯文本 /links.txt</span></a>
 </div>
 <footer>lan_serve · 8088</footer>
-</body></html>`;
+</div></body></html>`;
 }
 
 function indexPage(host) {
@@ -150,14 +208,15 @@ function indexPage(host) {
   for (const d of dirs) {
     rows.push(`<li><a href="/${encPath(d.name)}/">${esc(d.name)}/</a></li>`);
   }
-  const list = rows.length ? `<ul>${rows.join('')}</ul>` : '<p class="meta">目录为空</p>';
+  const list = rows.length ? `<ul class="list">${rows.join('')}</ul>` : '<p class="meta">目录为空</p>';
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>媒体库 · ${files.length} 个文件</title><style>${CSS}</style></head>
-<body><h1>媒体库</h1><div class="meta">${files.length} 个文件 · ${esc(host)}</div>
-${list}
+<body><div class="page">${topbar('media')}
+<h1>媒体库</h1><div class="meta">${files.length} 个文件 · ${esc(host)}</div>
+<div class="card pad">${list}</div>
 <footer>视频地址可直接复制给播放器（VLC / Infuse / PotPlayer）。<a href="/">← 返回主页</a> · 纯文本清单：<a href="/links">/links</a> · 时间：北京时间 (UTC+8)</footer>
-</body></html>`;
+</div></body></html>`;
 }
 
 function playerPage(name) {
@@ -165,16 +224,15 @@ function playerPage(name) {
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(name)}</title><style>${CSS}
-video{width:100%;max-height:calc(100vh - 90px);background:#000;border-radius:6px}
+video{width:100%;max-height:calc(100vh - 160px);background:#000;border-radius:12px;display:block}
 </style></head>
-<body><h1>${esc(name)}</h1>
-<video controls autoplay playsinline preload="metadata" src="${href}"></video>
-<div class="meta"><a href="/media">← 返回媒体库</a> · <a href="${href}" download>下载</a> · <a href="${href}">直链</a></div>
-</body></html>`;
+<body><div class="page">${topbar('media')}
+<h1>${esc(name)}</h1>
+<div class="card pad" style="padding:10px"><video controls autoplay playsinline preload="metadata" src="${href}"></video></div>
+<div class="meta" style="margin-top:12px"><a href="/media">← 返回媒体库</a> · <a href="${href}" download>下载</a> · <a href="${href}">直链</a></div>
+</div></body></html>`;
 }
 
-// /links: absolute URLs of the mp4 files only, newest first, always newline-terminated.
-// An empty directory returns one hint line instead of an empty body.
 // /links: clickable play list (HTML). Clicking a name opens the mp4 itself, so the browser plays it.
 function linksHtml(host) {
   const files = listEntries(ROOT)
@@ -182,21 +240,19 @@ function linksHtml(host) {
     .sort((a, b) => b.mtime - a.mtime);
   const rows = files.map(f => {
     const url = `http://${host}/${encPath(f.name)}`;
-    return `<li><a class="pl" href="${url}">\u25B6 ${esc(f.name)}</a><span class="si">${human(f.size)} \u00B7 ${stamp(f.mtime)}</span></li>`;
+    return `<li><a class="pl" style="font-weight:600" href="${url}">▶ ${esc(f.name)}</a><span class="si">${human(f.size)} · ${stamp(f.mtime)}</span></li>`;
   }).join('');
-  const list = files.length ? `<ul>${rows}</ul>` : '<p class="meta">\uFF08out \u76EE\u5F55\u5185\u6682\u65E0 mp4\uFF09</p>';
+  const list = files.length ? `<ul class="list">${rows}</ul>` : '<p class="meta">（out 目录内暂无 mp4）</p>';
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>\u64AD\u653E\u6E05\u5355 \u00B7 ${files.length} \u4E2A</title><style>${CSS}
-ul{margin-top:6px}
-li{padding:6px 2px}
-a.pl{display:block;padding:12px 10px;font-size:16px;font-weight:600;border-radius:6px}
-a.pl:active{background:#171a21}
-</style></head><body><h1>\u64AD\u653E\u6E05\u5355</h1><div class="meta">\u5171 ${files.length} \u4E2A</div>
-${list}
-<footer>\u70B9\u6587\u4EF6\u540D\u5373\u7531\u6D4F\u89C8\u5668\u76F4\u63A5\u64AD\u653E\u3002<a href="/">\u4E3B\u9875</a> \u00B7 <a href="/media">\u5A92\u4F53\u5E93</a> \u00B7 \u7EAF\u6587\u672C\u7248 <a href="/links.txt">/links.txt</a> · 时间：北京时间 (UTC+8)</footer>
-</body></html>`;
+<title>播放清单 · ${files.length} 个</title><style>${CSS}</style></head>
+<body><div class="page">${topbar('media')}
+<h1>播放清单</h1><div class="meta">共 ${files.length} 个</div>
+<div class="card pad">${list}</div>
+<footer>点文件名即由浏览器直接播放。<a href="/">主页</a> · <a href="/media">媒体库</a> · 纯文本版 <a href="/links.txt">/links.txt</a> · 时间：北京时间 (UTC+8)</footer>
+</div></body></html>`;
 }
+
 function linksPage(host) {
   const files = listEntries(ROOT)
     .filter(e => !e.dir && /\.mp4$/i.test(e.name))
@@ -558,26 +614,27 @@ function tailLines(file, n) {
 const fmtTs = (ms) => (ms ? fmtLocal(ms) : '—');
 function dlPage() {
   const recent = jobs.slice(0, 10);
-  const rows = recent.map(j => `<li><a class="pl" href="/dl/${encodeURIComponent(j.id)}">${esc(j.out)}.mp4</a><span class="si">${fmtTs(j.queuedAt)} · ${esc(j.host || '')} · <b class="st-${j.state}">${j.state}</b>${j.kind === 'magnet' ? ' · magnet/' + (j.stage || '-') : ''}${j.bytes ? ' · ' + human(j.bytes) : ''}</span></li>`).join('');
+  const rows = recent.map(j => `<li><a class="pl" style="font-weight:600" href="/dl/${encodeURIComponent(j.id)}">${esc(j.out)}.mp4</a><span class="si">${fmtTs(j.queuedAt)} · ${esc(j.host || '')} · <b class="st-${j.state}">${j.state}</b>${j.kind === 'magnet' ? ' · magnet/' + (j.stage || '-') : ''}${j.bytes ? ' · ' + human(j.bytes) : ''}</span></li>`).join('');
+  const list = rows ? `<ul class="list">${rows}</ul>` : '<p class="meta">暂无任务</p>';
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>下载面板</title><style>${CSS}
-form{display:flex;flex-direction:column;gap:10px;margin:14px 0 22px}
-input[type=text]{padding:12px;border-radius:8px;border:1px solid #2a2f3a;background:#171a21;color:#e6e8ee;font-size:16px}
-button{padding:12px 14px;border-radius:8px;border:0;background:#2f6df6;color:#fff;font-size:16px;font-weight:600}
-label{font-size:14px;color:#aab2c4;display:flex;gap:8px;align-items:center}
-.st-done{color:#57d38c}.st-failed{color:#ff7d7d}.st-running{color:#ffc14d}.st-queued{color:#8b93a7}
-</style></head><body>
+form.dl{display:flex;flex-direction:column;gap:10px}
+form.dl input[type=text]{width:100%}
+.st-done{color:#6ff0b5}.st-failed{color:#ff8f8f}.st-running{color:#ffd479}.st-queued{color:#93a0b5}
+</style></head><body><div class="page">${topbar('dl')}
 <h1>下载面板</h1>
 <div class="meta"><a href="/">主页</a> · <a href="/media">媒体库</a> · <a href="/links">播放清单</a> · <a href="/links.txt">/links.txt</a> · <a href="/dl/jobs.json">jobs.json</a></div>
-<form method="post" action="/dl">
+<div class="card pad" style="margin-bottom:16px">
+<form class="dl" method="post" action="/dl">
   <input type="text" name="url" placeholder="https://... 或 magnet:?xt=urn:btih:..." required>
-  <label><input type="checkbox" name="only1080" value="1"> 只允许 1080p（无则失败）</label>
-  <button type="submit">开始下载</button>
+  <label class="switch sm"><input type="checkbox" name="only1080" value="1"> 只允许 1080p（无则失败）</label>
+  <div><button type="submit">开始下载</button></div>
 </form>
-  <div class="meta">支持 http(s) 直链 / missav 页面 / magnet 磁力（metadata 阶段最长 5 分钟）。最近任务：</div>
-${rows ? `<ul>${rows}</ul>` : '<p class="meta">暂无任务</p>'}
-</body></html>`;
+</div>
+<div class="meta">支持 http(s) 直链 / missav 页面 / magnet 磁力（metadata 阶段最长 5 分钟）。最近任务：</div>
+<div class="card pad">${list}</div>
+</div></body></html>`;
 }
 function jobPage(job) {
   const elapsed = job.startedAt ? Math.round(((job.endedAt || Date.now()) - job.startedAt) / 1000) : 0;
@@ -587,28 +644,27 @@ function jobPage(job) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="3">
 <title>任务 ${esc(job.id)}</title><style>${CSS}
-pre{background:#0b0d12;border:1px solid #1e222b;border-radius:8px;padding:10px;overflow:auto;font-size:12px;line-height:1.45;max-height:50vh}
-.btns{display:flex;gap:10px;margin:16px 0}
-.btns a{display:inline-block;padding:12px 14px;border-radius:8px;background:#2f6df6;color:#fff;font-weight:600}
-.btns a.alt{background:#2a2f3a}
-.st-done{color:#57d38c}.st-failed{color:#ff7d7d}.st-running{color:#ffc14d}.st-queued{color:#8b93a7}
-</style></head><body>
+pre{background:#0a0f18;border:1px solid var(--line);border-radius:12px;padding:12px;overflow:auto;font-size:12px;line-height:1.5;max-height:50vh;color:#b9c5da}
+.btns{display:flex;gap:10px;margin:16px 0;flex-wrap:wrap}
+.st-done{color:#6ff0b5}.st-failed{color:#ff8f8f}.st-running{color:#ffd479}.st-queued{color:#93a0b5}
+</style></head><body><div class="page">${topbar('dl')}
 <h1>任务 <span class="st-${job.state}">${job.state}</span></h1>
 <div class="meta"><a href="/dl">← 下载面板</a></div>
-<ul>
+<div class="card pad"><ul class="list">
 <li>URL<span class="si">${esc(job.url)}</span></li>
         ${job.kind === 'magnet' ? `<li>磁力<span class="si">infohash ${esc(String(job.infohash || '').slice(0, 12))} · 阶段 ${esc(job.stage || '-')}${job.tempBytes ? ' · 临时占用 ' + human(job.tempBytes) : ''}</span></li>` : ''}
-        ${job.kind === 'magnet' ? `<li>aria2<span class="si" style="font-family:ui-monospace,monospace">${esc(aria2LineFromLog(job.log || '') || '（暂无 CN/SD/DL 行）')}</span></li>` : ''}
+        ${job.kind === 'magnet' ? `<li>aria2<span class="si mono">${esc(aria2LineFromLog(job.log || '') || '（暂无 CN/SD/DL 行）')}</span></li>` : ''}
         ${job.media ? `<li>媒体<span class="si">${job.media.width ? esc(job.media.width + 'x' + job.media.height) : ''} · ${esc(job.media.duration || '')}s · ${esc(job.media.bit_rate || '')} bps</span></li>` : ''}
 <li>目标文件<span class="si">${esc(job.out)}.mp4</span></li>
 <li>排队 / 开始 / 结束<span class="si">${fmtTs(job.queuedAt)} / ${fmtTs(job.startedAt)} / ${fmtTs(job.endedAt)}</span></li>
 <li>耗时<span class="si">${elapsed}s${job.bytes ? ' · ' + human(job.bytes) : ''}${job.exitCode !== undefined && job.exitCode !== null ? ' · exit=' + job.exitCode : ''}</span></li>
-</ul>
-${done ? `<div class="btns"><a href="/${encPath(job.out)}.mp4">▶ 播放</a><a class="alt" href="/links">打开清单</a></div>` : ''}
+</ul></div>
+${done ? `<div class="btns"><a class="btn" href="/${encPath(job.out)}.mp4">▶ 播放</a><a class="btn ghost" href="/links">打开清单</a></div>` : ''}
 <div class="meta">日志尾部（logs/dl_${esc(job.id)}.log）</div>
-<pre>${tail || '（暂无日志）'}</pre>
-</body></html>`;
+<div class="card pad" style="padding:10px"><pre>${tail || '（暂无日志）'}</pre></div>
+</div></body></html>`;
 }
+
 function readForm(req) {
   return new Promise((resolve) => {
     let n = 0; const chunks = [];
@@ -1125,26 +1181,36 @@ async function findMergedDevice(id) {
 }
 
 const PANEL_CSS = `
-.cards{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 10px}
-.card{flex:1 1 96px;min-width:96px;background:#171a21;border:1px solid #1e222b;border-radius:10px;padding:10px 12px}
-.card .k{font-size:12px;color:#8b93a7}
-.card .v{font-size:22px;font-weight:700;margin-top:2px}
-.card .u{font-size:11px;color:#6d7484;margin-left:2px}
-.card.warn{border-color:#5a3a3a}
-h2{font-size:15px;margin:22px 0 8px;font-weight:600;color:#c9d1e2}
-form.set{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}
-form.set label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#8b93a7}
-input[type=number]{width:84px;padding:8px 10px;border-radius:8px;border:1px solid #2a2f3a;background:#171a21;color:#e6e8ee;font-size:15px}
-button{padding:10px 14px;border-radius:8px;border:0;background:#2f6df6;color:#fff;font-size:14px;font-weight:600;cursor:pointer}
-button:disabled{opacity:.5}
-label.sw{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:#e6e8ee;margin-right:18px}
-table{width:100%;border-collapse:collapse;font-size:13px}
-th,td{text-align:left;padding:7px 6px;border-bottom:1px solid #1e222b;vertical-align:top}
-th{color:#8b93a7;font-weight:500}
-td.ok{color:#57d38c}td.off{color:#8b93a7}
-.msg{min-height:18px;font-size:13px;color:#8b93a7;margin-top:8px}
-.msg.err{color:#ff7d7d}.msg.ok{color:#57d38c}
-.warnbox{margin:10px 0;padding:10px 12px;border:1px solid #5a4a2a;border-radius:8px;background:#1e1a10;color:#ffd479;font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:8px 0 6px}
+.tile2{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 16px}
+.tile2 .k{font-size:12px;color:var(--muted);letter-spacing:.3px}
+.tile2 .v{font-size:30px;font-weight:750;letter-spacing:-.5px;margin-top:2px;line-height:1.15}
+.tile2 .v .u{font-size:13px;font-weight:500;color:var(--dim);margin-left:3px}
+.tile2.warn{border-color:rgba(255,193,77,.4)}
+.panelbox{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-bottom:8px}
+form.set{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:flex-end}
+form.set label.field{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--muted)}
+form.set label.field .u{color:var(--dim);font-size:11px}
+.thgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.thcard{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--card2)}
+.thcard h4{margin:0 0 8px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.4px}
+.thcard label{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13.5px;color:#cfd8ea;margin:6px 0}
+.thcard input[type=number]{width:82px}
+.swgrid{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:2px 0 10px}
+.filters select{min-width:150px}
+.filters input[type=search]{flex:1 1 220px;min-width:160px}
+.tblwrap{padding:4px 4px 6px;overflow-x:auto}
+table.dev{width:100%;border-collapse:collapse;font-size:13.5px}
+table.dev th{color:var(--muted);font-weight:500;font-size:12px;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.dev td{padding:10px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+table.dev tbody tr:last-child td{border-bottom:0}
+table.dev tbody tr:hover{background:rgba(255,255,255,.035)}
+table.dev td.r{color:#b9c5da}
+table.dev td.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+table.dev a.devn{font-weight:600;color:#dbe6ff}
+table.dev a.devn:hover{color:#fff;text-decoration:underline}
+@media (max-width:720px){.thgrid{grid-template-columns:1fr}.tile2 .v{font-size:24px}}
 `;
 
 function panelPage(d) {
@@ -1158,67 +1224,72 @@ function panelPage(d) {
   const nv = (v, dflt) => (v === undefined || v === null || v === '') ? String(dflt === undefined ? '' : dflt) : String(v);
   const tsTxt = st.ts ? new Date(Number(st.ts) * 1000).toLocaleString('zh-CN', { hour12: false }) : '';
   const warnNet = (x && x.ok === true) ? '' : '<div class="warnbox" id="warnnet">米家云端未登录/已过期（' + esc(String((x && (x.reason || x.note)) || 'no_session')) + '）—— 不影响本地控制：设备 token 存在即可在本地面板控制设备。 <a href="/iot_control/login">去登录 →</a></div>';
-  const cmdTxt = (nv(st.last_cmd, '-') + ' ' + nv(st.last_cmd_result, '') + ' obs=' + nv(st.last_cmd_observed, '-') + ' ts=' + nv(st.last_cmd_ts, '-'));
-  const EXTRA = '.inl{flex-direction:row !important;align-items:center;gap:6px;font-size:13px;color:#c9d1e2}'
-    + '.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}'
-    + '.hbtn{padding:8px 14px;border-radius:8px;border:1px solid #2a2f3a;background:#171a21;color:#e6e8ee;font-size:14px;cursor:pointer}'
-    + '.hbtn:hover{border-color:#2f6df6}'
-    + '.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0 6px}'
-    + '.filters select,.filters input[type=search]{padding:8px 10px;border-radius:8px;border:1px solid #2a2f3a;background:#171a21;color:#e6e8ee;font-size:13px}'
-    + '.filters input[type=search]{flex:1 1 200px;min-width:160px}'
-    + '.logi{font-size:12px;color:#6d7484;margin-top:4px}';
 
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>家居控制面板 · mi-humid</title><style>${CSS}${PANEL_CSS}${EXTRA}</style></head><body>
+<title>家居控制面板 · mi-humid</title><style>${CSS}${PANEL_CSS}</style></head><body><div class="page">
+${topbar('iot')}
 <h1>家居控制面板</h1>
-<div class="meta"><a href="/">← 主页</a> · <a href="/media">媒体库</a> · <a href="/dl">下载面板</a> · <a href="/iot_control">刷新</a> · 每 8 秒自动刷新</div>
+<div class="meta">每 8 秒自动刷新 · <a href="/iot_control">刷新</a> · 数据来源：网关 humidctl + 米家设备清单 + 控制矩阵</div>
 <div class="meta"><b>说明</b>：设备 token 存在 = 可控制本地设备（本地 tokens.json）；米家云端登录仅用于「在线状态更准 / 非本地设备」，未登录不影响面板。</div>
 ${warnNet}
-<h2>网关实时状态 <span id="upd" class="meta" style="font-weight:400"></span></h2>
-<div class="cards">
-  <div class="card"><div class="k">湿度 rh</div><div class="v" id="v_rh">${esc(dspVal('rh', st.rh))}<span class="u">%</span></div></div>
-  <div class="card"><div class="k">温度 temp</div><div class="v" id="v_temp">${esc(dspVal('temp', st.temp))}<span class="u">℃</span></div></div>
-  <div class="card"><div class="k">加湿档位 4.1</div><div class="v" id="v_cur">${esc(dspVal('cur', st.cur))}</div></div>
-  <div class="card"><div class="k">插座 plug</div><div class="v" id="v_plug">${esc(nv(st.plug, '--'))}</div></div>
-  <div class="card"><div class="k">信号 rssi</div><div class="v" id="v_rssi">${esc(dspVal('rssi', st.rssi))}</div></div>
-  <div class="card"><div class="k">自动加湿 / 升温</div><div class="v" id="v_auto" style="font-size:15px">${esc(nv(st.auto_humidifier, '--'))} / ${esc(nv(st.auto_plug, '--'))}</div></div>
+
+<h2>网关实时状态</h2>
+<div class="tiles">
+  <div class="tile2"><div class="k">湿度</div><div class="v"><span id="v_rh">${esc(dspVal('rh', st.rh))}</span><span class="u">%</span></div></div>
+  <div class="tile2"><div class="k">温度</div><div class="v"><span id="v_temp">${esc(dspVal('temp', st.temp))}</span><span class="u">℃</span></div></div>
+  <div class="tile2"><div class="k">加湿档位 4.1</div><div class="v" id="v_cur">${esc(dspVal('cur', st.cur))}</div></div>
+  <div class="tile2"><div class="k">插座 plug</div><div class="v" id="v_plug">${esc(nv(st.plug, '--'))}</div></div>
+  <div class="tile2"><div class="k">信号 rssi</div><div class="v" id="v_rssi">${esc(dspVal('rssi', st.rssi))}</div></div>
+  <div class="tile2"><div class="k">自动加湿 / 升温</div><div class="v" id="v_auto" style="font-size:18px">${esc(nv(st.auto_humidifier, '--'))} / ${esc(nv(st.auto_plug, '--'))}</div></div>
 </div>
 <div class="meta">更新于 <span id="v_ts">${esc(tsTxt || '--')}</span> · 广播 sensor_adv=<span id="v_sadv">${esc(nv(st.sensor_adv, '--'))}</span> humi_adv=<span id="v_hadv">${esc(nv(st.humi_adv, '--'))}</span></div>
 
-
 <h2>阈值设置</h2>
+<div class="card pad">
 <form class="set" id="f_thr">
-  <label class="inl">湿度低于 <input type="number" name="rh_low" id="i_rh_low" step="1" value="${esc(nv(cf.rh_low, 55))}"> % → 3档（强档）</label>
-  <label class="inl">湿度达到 <input type="number" name="rh_high" id="i_rh_high" step="1" value="${esc(nv(cf.rh_high, 60))}"> % → 2档</label>
-  <label class="inl">湿度达到 <input type="number" name="rh_stop" id="i_rh_stop" step="1" value="${esc(nv(cf.rh_stop, 63))}"> % → 停止加湿（关）</label>
-  <label class="inl">温度低于 <input type="number" name="temp_on" id="i_temp_on" step="1" value="${esc(nv(cf.temp_on, 22))}"> ℃ → 开插座（升温）</label>
-  <label class="inl">温度高于 <input type="number" name="temp_off" id="i_temp_off" step="1" value="${esc(nv(cf.temp_off, 24))}"> ℃ → 关插座（停升温）</label>
-  <button type="submit">保存阈值</button>
-</form><div class="msg" id="m_thr"></div>
+  <div class="thgrid" style="width:100%">
+    <div class="thcard"><h4>湿度（%，回差 stepwise）</h4>
+      <label>湿度低于 <input type="number" name="rh_low" id="i_rh_low" step="1" value="${esc(nv(cf.rh_low, 55))}"> % → 3档（强档）</label>
+      <label>湿度达到 <input type="number" name="rh_high" id="i_rh_high" step="1" value="${esc(nv(cf.rh_high, 60))}"> % → 2档</label>
+      <label>湿度达到 <input type="number" name="rh_stop" id="i_rh_stop" step="1" value="${esc(nv(cf.rh_stop, 63))}"> % → 停止加湿（关）</label>
+    </div>
+    <div class="thcard"><h4>温度（℃）</h4>
+      <label>温度低于 <input type="number" name="temp_on" id="i_temp_on" step="1" value="${esc(nv(cf.temp_on, 22))}"> ℃ → 开插座（升温）</label>
+      <label>温度高于 <input type="number" name="temp_off" id="i_temp_off" step="1" value="${esc(nv(cf.temp_off, 24))}"> ℃ → 关插座（停升温）</label>
+    </div>
+  </div>
+  <div style="width:100%;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button type="submit">保存阈值</button><span class="msg" id="m_thr" style="margin:0"></span></div>
+</form>
+</div>
 <div class="logi">回差 / stepwise：湿度 55/60/63 三档阈值（downHyst=2：cur&gt;2 且 rh&lt;57 不降），一次只调一档。自动加湿关闭时湿度阈值不生效；升温开关关闭时温度阈值不生效。</div>
 
 <h2>功能开关</h2>
-<form class="set" id="f_sw">
+<form class="set swgrid" id="f_sw">
   <input type="hidden" name="auto_humidifier" value="0">
-  <label class="sw"><input type="checkbox" name="auto_humidifier" id="c_auto_humidifier" value="1"${String(cf.auto_humidifier) === '1' ? ' checked' : ''}> 自动加湿 (auto_humidifier)</label>
+  <label class="switch"><input type="checkbox" name="auto_humidifier" id="c_auto_humidifier" value="1"${String(cf.auto_humidifier) === '1' ? ' checked' : ''}> 自动加湿 <em>auto_humidifier</em></label>
   <input type="hidden" name="auto_plug" value="0">
-  <label class="sw"><input type="checkbox" name="auto_plug" id="c_auto_plug" value="1"${String(cf.auto_plug) === '1' ? ' checked' : ''}> 升温 (auto_plug)</label>
+  <label class="switch"><input type="checkbox" name="auto_plug" id="c_auto_plug" value="1"${String(cf.auto_plug) === '1' ? ' checked' : ''}> 升温 <em>auto_plug</em></label>
   <button type="submit">保存开关</button>
-</form><div class="msg" id="m_sw"></div>
+  <span class="msg" id="m_sw" style="margin:0"></span>
+</form>
 
-<h2>设备（<span id="devn">0</span>）<span class="meta" id="devsrc" style="font-weight:400"></span></h2>
+<h2>设备 <span class="meta" style="margin:0;font-weight:400"><span id="devn">0</span> <span id="devsrc"></span></span></h2>
+<div class="card pad" style="padding-top:12px">
 <div class="filters">
   <select id="ftype">
     <option value="all">全部设备</option>
     <option value="mijia">米家设备</option>
     <option value="ble-other">其他蓝牙设备</option>
   </select>
-  <label class="sw" style="font-size:13px;margin:0"><input type="checkbox" id="fonly"> 只看在线（隐藏离线设备）</label>
+  <label class="switch sm"><input type="checkbox" id="fonly"> 只看在线</label>
   <input type="search" id="fq" placeholder="搜索：名称 / 型号 / did / MAC">
 </div>
-<table id="devtable"><thead><tr><th>名称</th><th>类型</th><th>在线</th><th>型号</th><th>IP / MAC</th><th>主要读数</th></tr></thead><tbody id="devbody"></tbody></table>
-<div class="logi">在线判定：BLE 设备 = 网关在 5 分钟内收到过它的广播（last_seen）；WiFi 设备 = 云端 isOnline。点设备名进入详情页（可控制项 + 只读信息）。</div>
+<div class="tblwrap">
+<table id="devtable" class="dev"><thead><tr><th>名称</th><th>类型</th><th>在线</th><th>型号</th><th>IP / MAC</th><th>主要读数</th></tr></thead><tbody id="devbody"></tbody></table>
+</div>
+<div class="logi">在线判定：BLE 设备 = 网关在 5 分钟内收到过它的广播（last_seen）/ 或正在连接中；WiFi 设备 = 云端 isOnline。点设备名进入详情页（可控制项 + 只读信息）。</div>
+</div>
 
 <footer>mi-humid 家居控制面板 · 数据源：网关 telnet（humidctl.status / humidctl.conf）+ 米家设备清单 + 控制矩阵 · <a href="/">主页</a> · <a href="/media">媒体库</a></footer>
 <script>window.__DEVS__=${initJson};</script>
@@ -1237,13 +1308,15 @@ function renderDevices(list){
     var d=list[i];
     var rd=(d.readings||[]).map(function(r){return r.l+" "+r.v+(r.u||"")}).join(" · ");
     var href="/iot_control/device/"+encodeURIComponent(d.did);
+    var stPill=d.onlineState==="busy"?'<span class="pill busy">连接中…</span>':(d.online?'<span class="pill ok">在线</span>':'<span class="pill off">离线</span>');
+    var tyPill='<span class="pill '+(d.type==="mijia"?"mj":"ble")+'">'+esc(d.typeLabel||d.type)+'</span>';
     html.push('<tr data-online="'+(d.online?"1":"0")+'" data-type="'+esc(d.type)+'" data-search="'+esc((String(d.name||"")+" "+String(d.model||"")+" "+String(d.did||"")+" "+String(d.mac||"")).toLowerCase())+'">'
-      +'<td><a href="'+href+'">'+esc(d.name)+'</a></td>'
-      +'<td>'+esc(d.typeLabel||d.type)+'</td>'
-      +'<td class="'+(d.online?"ok":"off")+'">'+(d.onlineState==="busy"?"连接中…":(d.online?"在线":"离线"))+'</td>'
-      +'<td>'+esc(d.model)+'</td>'
-      +'<td>'+esc(d.localip||d.mac||"-")+'</td>'
-      +'<td>'+esc(rd)+'</td></tr>');
+      +'<td><a class="devn" href="'+href+'">'+esc(d.name)+'</a></td>'
+      +'<td>'+tyPill+'</td>'
+      +'<td>'+stPill+'</td>'
+      +'<td class="mono">'+esc(d.model)+'</td>'
+      +'<td class="mono r">'+esc(d.localip||d.mac||"-")+'</td>'
+      +'<td class="mono r">'+esc(rd)+'</td></tr>');
   }
   tb.innerHTML=html.join("");
   applyFilter();
@@ -1305,7 +1378,7 @@ $("fonly").addEventListener("change",function(){saveFilters();applyFilter()});
 $("fq").addEventListener("input",function(){saveFilters();applyFilter()});
 refresh();setInterval(refresh,8000);
 </script>
-</body></html>`;
+</div></body></html>`;
 }
 
 function loginPage(login, err) {
@@ -1315,33 +1388,30 @@ function loginPage(login, err) {
   const exp = (login && login.expiresAt) ? String(login.expiresAt) : '';
   let body;
   if (lu || qr) {
-    body = '<h2>米家账号登录</h2>'
+    body = '<h2 style="margin-top:0">米家账号登录</h2>'
       + '<p class="meta">登录链接' + (exp ? '（有效期至 ' + esc(exp) + '）' : '') + '：</p>'
-      + '<p><a class="btn" style="display:inline-block;padding:12px 14px;border-radius:8px;background:#2f6df6;color:#fff;font-weight:600;text-decoration:none" href="' + esc(lu) + '" target="_blank" rel="noreferrer">打开米家登录链接</a></p>'
-      + (qr ? '<p><img src="' + esc(qr) + '" alt="qr" style="max-width:220px;border-radius:8px"></p>' : '')
+      + '<p><a class="btn" href="' + esc(lu) + '" target="_blank" rel="noreferrer">打开米家登录链接</a></p>'
+      + (qr ? '<p><img src="' + esc(qr) + '" alt="qr" style="max-width:220px;border-radius:12px"></p>' : '')
       + '<div class="msg" id="m">等待登录…（本页每 2 秒检查一次）</div>'
-      + '<p class="meta"><a href="/iot_control">← 返回面板</a></p>'
+      + '<p class="meta" style="margin-top:14px"><a href="/iot_control">← 返回面板</a></p>'
       + '<script>var lid=' + JSON.stringify(lid) + ';'
       + 'if(lid){var t=setInterval(async function(){try{var r=await fetch("/api/panel/auth/login/status?id="+encodeURIComponent(lid),{cache:"no-store"});var j=await r.json();'
       + 'if(j&&j.state==="ok"){clearInterval(t);document.getElementById("m").className="msg ok";document.getElementById("m").textContent="登录成功，正在返回面板…";location.href="/iot_control";}'
       + 'else if(j&&(j.state==="expired"||j.state==="error")){clearInterval(t);document.getElementById("m").className="msg err";document.getElementById("m").textContent="登录失效或出错: "+(j.reason||j.state);}'
       + '}catch(e){}},2000);}</script>';
   } else {
-    body = '<h2>米家账号登录</h2>'
+    body = '<h2 style="margin-top:0">米家账号登录</h2>'
       + '<p>登录不可用：' + esc(err || 'panel-auth 尚未就绪（占位页）') + '</p>'
       + '<p class="meta">登录能力由 <code>mi-humid/miio/panel-auth.js</code> 提供（待接入）。返回 <a href="/iot_control">家居控制面板</a>。</p>';
   }
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>米家登录 · mi-humid</title><style>' + CSS + '</style></head><body>'
-    + '<h1>米家账号登录</h1>' + body + '</body></html>';
+    + '<title>米家登录 · mi-humid</title><style>' + CSS + '</style></head><body><div class="page">'
+    + topbar('iot')
+    + '<div class="card pad" style="max-width:560px;margin:28px auto 0">' + body + '</div>'
+    + '</div></body></html>';
 }
 
-// ---- public-access control (token) ------------------------------------------
-// Private requests (direct socket from a LAN/loopback address, no proxy headers)
-// keep working without a token. Anything arriving through a tunnel carries
-// X-Forwarded-For / CF-Connecting-IP and must present the token.
-const TOKEN_FILE = path.join(__dirname, 'public_token.txt');
 function deviceDetailPage(dev, vals) {
   const vmap = (vals && vals.values) || {};
   const rec = Array.isArray(dev.recommended) ? dev.recommended : [];
@@ -1451,38 +1521,47 @@ document.querySelectorAll('.setbtn').forEach(function(b){
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<title>' + esc(dev.name || dev.did) + ' · 设备详情</title><style>' + CSS + PANEL_CSS
-    + '.ctl{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:10px 2px;border-bottom:1px solid #1e222b}'
-    + '.cl{font-size:14px}.cr{display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
-    + '.cin{padding:7px 9px;border-radius:8px;border:1px solid #2a2f3a;background:#171a21;color:#e6e8ee;font-size:14px;max-width:260px}'
-    + '.mk{color:#6d7484;font-size:11px;font-family:ui-monospace,monospace}'
-    + '.setbtn{padding:7px 12px;border-radius:8px;border:0;background:#2f6df6;color:#fff;font-weight:600;cursor:pointer}'
-    + '.rd{display:flex;gap:10px;padding:7px 2px;border-bottom:1px solid #1e222b;font-size:14px}'
-    + '.rl{flex:1 1 auto}.rv{color:#b9c2d6}'
-    + '.inf td{border-bottom:1px solid #1e222b;padding:6px 8px;font-size:13px}'
-    + 'td.ok{color:#57d38c}td.off{color:#8b93a7}'
-    + '</style></head><body>'
-    + '<h1>' + esc(dev.name || dev.did) + '</h1>'
-    + '<div class="meta"><a href="/iot_control">← 控制面板</a> · <a href="/">主页</a> · <a href="/media">媒体库</a></div>'
-    + '<table class="inf"><tbody>'
-    + '<tr><td><b>型号</b></td><td>' + esc(dev.model || '') + '</td></tr>'
-    + '<tr><td><b>did</b></td><td>' + esc(dev.did || '') + '</td></tr>'
-    + '<tr><td><b>类型</b></td><td>' + esc((dev.type === 'mijia' ? '米家设备' : '其他蓝牙设备') + ' · ' + (dev.link === 'ble' ? '蓝牙 BLE' : 'WiFi')) + '</td></tr>'
-    + '<tr><td><b>在线</b></td><td class="' + (dev.online ? 'ok' : 'off') + '">' + (dev.onlineState === 'busy' ? '连接中…' : (dev.online ? '在线' : '离线')) + (dev.onlineSource ? '（' + esc(dev.onlineSource) + '）' : '') + '</td></tr>'
-    + '<tr><td><b>MAC</b></td><td>' + esc(dev.mac || '-') + '</td></tr>'
-    + '<tr><td><b>IP</b></td><td>' + esc(dev.localip || '-') + '</td></tr>'
-    + '<tr><td><b>控制通道</b></td><td>' + esc(dev.control ? dev.control.path : '-') + ' · ' + (canCtl ? '可写' : '只读/不支持') + '</td></tr>'
-    + (dev.lastSeen ? '<tr><td><b>最近广播</b></td><td>' + esc(new Date(dev.lastSeen * 1000).toLocaleString('zh-CN', { hour12: false })) + '</td></tr>' : '')
-    + '</tbody></table>'
+    + '.devhead{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between;margin:14px 0 6px}'
+    + '.devhead h1{margin:0 0 6px}'
+    + '.ctl{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line)}'
+    + '.ctl:last-child{border-bottom:0}.cl{font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}'
+    + '.cr{display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
+    + '.cin{padding:8px 10px;border-radius:10px;border:1px solid #263041;background:#0e1522;color:var(--txt);font-size:14px;max-width:260px}'
+    + '.mk{color:var(--dim);font-size:11.5px;font-family:ui-monospace,monospace}'
+    + '.setbtn{padding:8px 14px;border-radius:10px;border:0;background:linear-gradient(135deg,#5b8cff,#3b6fe0);color:#fff;font-weight:600;cursor:pointer}'
+    + '.rd{display:flex;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line);font-size:14px;align-items:center}'
+    + '.rd:last-child{border-bottom:0}.rl{flex:1 1 auto;color:#cbd5ea}.rv{color:var(--txt);font-weight:600}'
+    + '.inf td{border-bottom:1px solid var(--line);padding:8px 10px;font-size:13px}.inf tr:last-child td{border-bottom:0}'
+    + '.inf td:first-child{color:var(--muted);white-space:nowrap;padding-right:16px}'
+    + '</style></head><body><div class="page">'
+    + topbar('iot')
+    + '<div class="devhead"><div><h1>' + esc(dev.name || dev.did) + '</h1>'
+    + '<div class="pills"><span class="pill ' + (dev.type === 'mijia' ? 'mj' : 'ble') + '">' + esc(dev.type === 'mijia' ? '米家设备' : '其他蓝牙设备') + '</span>'
+    + '<span class="pill ' + (dev.link === 'ble' ? 'ble' : 'mj') + '">' + esc(dev.link === 'ble' ? '蓝牙 BLE' : 'WiFi') + '</span>'
+    + '<span class="pill ' + (dev.onlineState === 'busy' ? 'busy' : (dev.online ? 'ok' : 'off')) + '">' + (dev.onlineState === 'busy' ? '连接中…' : (dev.online ? '在线' : '离线')) + '</span>'
+    + '<span class="mk">' + esc(dev.did || '') + '</span></div></div>'
+    + '<div><a class="btn ghost" href="/iot_control">← 返回控制面板</a></div></div>'
     + ctlNote + errs
-    + '<div class="meta">' + esc(valsMeta) + '</div>'
-    + '<h2>可控制项</h2>' + (ctlHtml.length ? ctlHtml.join('') : '<div class="meta">无（只读设备或不支持控制）</div>')
-    + (extraCtl.length ? '<details><summary class="meta">更多可写项（' + extraCtl.length + '）</summary>' + extraCtl.join('') + '</details>' : '')
+    + '<div class="card pad" style="margin-top:8px"><table class="inf"><tbody>'
+    + '<tr><td><b>型号</b></td><td>' + esc(dev.model || '') + '</td></tr>'
+    + '<tr><td><b>MAC</b></td><td class="mono">' + esc(dev.mac || '-') + '</td></tr>'
+    + '<tr><td><b>IP</b></td><td class="mono">' + esc(dev.localip || '-') + '</td></tr>'
+    + '<tr><td><b>控制通道</b></td><td>' + esc(dev.control ? dev.control.path : '-') + ' · ' + (canCtl ? '可写' : '只读/不支持') + '</td></tr>'
+    + '<tr><td><b>在线判定</b></td><td>' + esc(dev.onlineSource || '-') + '</td></tr>'
+    + (dev.lastSeen ? '<tr><td><b>最近广播</b></td><td>' + esc(new Date(dev.lastSeen * 1000).toLocaleString('zh-CN', { hour12: false })) + '</td></tr>' : '')
+    + '</tbody></table></div>'
+    + '<div class="meta" style="margin-top:12px">' + esc(valsMeta) + '</div>'
+    + '<h2>可控制项</h2>'
+    + '<div class="card pad">' + (ctlHtml.length ? ctlHtml.join('') : '<div class="meta">无（只读设备或不支持控制）</div>')
+    + (extraCtl.length ? '<details style="margin-top:8px"><summary class="meta" style="cursor:pointer">更多可写项（' + extraCtl.length + '）</summary>' + extraCtl.join('') + '</details>' : '')
+    + '</div>'
     + '<div class="msg" id="m_dev"></div>'
-    + '<h2>只读信息</h2>' + (readHtml.length ? readHtml.join('') : '<div class="meta">暂无读数</div>')
+    + '<h2>只读信息</h2>'
+    + '<div class="card pad">' + (readHtml.length ? readHtml.join('') : '<div class="meta">暂无读数</div>') + '</div>'
     + ((dev.displayNote ? String(dev.displayNote).replace(/\s*\/\s*目标湿度\s*4\.3\s*/g, ' / ') : '') ? '<div class="logi">' + esc(String(dev.displayNote).replace(/\s*\/\s*目标湿度\s*4\.3\s*/g, ' / ')) + '</div>' : '')
     + '<script>var DID=' + didJson + ';</script>'
     + '<script>' + cli + '</script>'
-    + '</body></html>';
+    + '</div></body></html>';
 }
 
 function deviceNotFoundPage(id) {
