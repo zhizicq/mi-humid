@@ -53,6 +53,44 @@ int main(void) {
     wf(p, "workmode=9\n");
     ck(cmd_load(p, &c), 0, "workmode=9 invalid → 0");
 
+    wf(p, "refresh=1\n");
+    ck(cmd_load(p, &c), 1, "refresh=1 → 1");
+    ck(c.refresh, 1, "  refresh=1");
+    ck(c.workmode, -1, "  workmode=-1");
+    ck(c.level, -1, "  level=-1");
+    ck(exists(p), 0, "  file removed after refresh load");
+
+    wf(p, "refresh=0\n");
+    ck(cmd_load(p, &c), 0, "refresh=0 → 0 (no-op)");
+
+    wf(p, "targethum=60\n");
+    ck(cmd_load(p, &c), 1, "targethum=60 → 1");
+    ck(c.targethum, 60, "  targethum=60");
+    wf(p, "timer=600\n");
+    ck(cmd_load(p, &c), 1, "timer=600 → 1");
+    ck(c.timer, 600, "  timer=600");
+    wf(p, "repeat=127\n");
+    ck(cmd_load(p, &c), 1, "repeat=127 → 1");
+    ck(c.repeat, 127, "  repeat=127");
+    wf(p, "targethum=0\ntimer=1\nrepeat=0\n");
+    ck(cmd_load(p, &c), 1, "lower bounds → 1");
+    ck(c.targethum, 0, "  targethum=0 ok"); ck(c.timer, 1, "  timer=1 ok"); ck(c.repeat, 0, "  repeat=0 ok");
+    wf(p, "targethum=100\ntimer=4095\nrepeat=255\n");
+    ck(cmd_load(p, &c), 1, "upper bounds → 1");
+    ck(c.targethum, 100, "  targethum=100 ok"); ck(c.timer, 4095, "  timer=4095 ok"); ck(c.repeat, 255, "  repeat=255 ok");
+    wf(p, "targethum=101\n");
+    ck(cmd_load(p, &c), 0, "targethum=101 invalid → 0");
+    wf(p, "timer=0\n");
+    ck(cmd_load(p, &c), 0, "timer=0 invalid (设备会钳到4095) → 0");
+    wf(p, "timer=4096\n");
+    ck(cmd_load(p, &c), 0, "timer=4096 invalid (>4095 钳到4095) → 0");
+    wf(p, "timer=65535\n");
+    ck(cmd_load(p, &c), 0, "timer=65535 invalid (写不回) → 0");
+    wf(p, "timer=4095\n");
+    ck(cmd_load(p, &c), 1, "timer=4095 valid (上限) → 1");
+    ck(c.timer, 4095, "  timer=4095");
+    wf(p, "repeat=256\n");
+    ck(cmd_load(p, &c), 0, "repeat=256 invalid → 0");
     wf(p, "foo=bar\n");
     ck(cmd_load(p, &c), 0, "unknown key → 0");
 

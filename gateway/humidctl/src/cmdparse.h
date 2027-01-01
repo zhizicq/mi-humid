@@ -9,6 +9,10 @@
 typedef struct {
     int workmode;   /* -1 = 未指定；0..5 */
     int level;      /* -1 = 未指定；1..100（4.2 喷雾大小） */
+    int refresh;    /* 1 = 只刷新一次 4.x 快照（connect→login→read） */
+    int targethum;  /* -1 = 未指定；0..100（4.3 dis-humidity 目标湿度） */
+    int timer;      /* -1 = 未指定；1..65535（4.5 auto-power-on 定时工作，uint16） */
+    int repeat;     /* -1 = 未指定；0..255（4.6 repeat，7-bit 星期掩码） */
 } cmd_t;
 
 /* 返回 1=有有效命令（写 out）；0=无文件/无有效命令（文件已删）；-1=读失败 */

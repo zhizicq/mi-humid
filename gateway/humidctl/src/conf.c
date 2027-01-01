@@ -47,7 +47,9 @@ int load_conf(const char *path, conf_t *c) {
     memset(c, 0, sizeof(*c));
     snprintf(c->serial, sizeof(c->serial), "/dev/ttyS1");
     snprintf(c->logpath, sizeof(c->logpath), "/var/log/humidctl.log");
-    c->rh_low = 55; c->rh_high = 60; c->rh_stop = 63; c->poll_sec = 90;
+    c->rh_low = 55; c->rh_high = 60; c->rh_stop = 63; c->poll_sec = 90; c->health_sec = 600;
+    c->cmd_max_attempts = 8; c->cmd_retry_budget = 600; c->reset_after = 2;
+    snprintf(c->reset_cmd, sizeof(c->reset_cmd), "reset_bt_target.sh 1 >> /var/log/humidctl.log 2>&1");
     c->plug_siid = 2; c->plug_piid = 1; c->temp_off = 24; c->temp_on = 22; c->plug_gap_sec = 60;
     c->auto_humidifier = 1; c->auto_plug = 1;
     snprintf(c->state_path, sizeof(c->state_path), "/data/humidctl.state");
@@ -77,6 +79,11 @@ int load_conf(const char *path, conf_t *c) {
         else if (!strcmp(k, "rh_high")) c->rh_high = atoi(v);
         else if (!strcmp(k, "rh_stop")) c->rh_stop = atoi(v);
         else if (!strcmp(k, "poll_sec")) c->poll_sec = atoi(v);
+        else if (!strcmp(k, "health_sec")) c->health_sec = atoi(v);
+        else if (!strcmp(k, "cmd_max_attempts")) c->cmd_max_attempts = atoi(v);
+        else if (!strcmp(k, "cmd_retry_budget")) c->cmd_retry_budget = atoi(v);
+        else if (!strcmp(k, "reset_after")) c->reset_after = atoi(v);
+        else if (!strcmp(k, "reset_cmd")) snprintf(c->reset_cmd, sizeof(c->reset_cmd), "%s", v);
         else if (!strcmp(k, "log")) snprintf(c->logpath, sizeof(c->logpath), "%s", v);
         else if (!strcmp(k, "plug_ip")) snprintf(c->plug_ip, sizeof(c->plug_ip), "%s", v);
         else if (!strcmp(k, "plug_token")) { int n = cf_unhex(v, c->plug_token, 16); c->have_plug_token = (n == 16); }

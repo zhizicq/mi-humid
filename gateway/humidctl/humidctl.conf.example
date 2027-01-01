@@ -10,6 +10,14 @@ rh_low=55
 rh_high=60
 rh_stop=63
 poll_sec=90
+# 定时健康检查周期（秒）：连一次加湿器读 4.1；=0 禁用
+health_sec=600
+# 命令重试：连接类失败保留 pending 退避重试（20/40/60/60…s），最多 cmd_max_attempts 次或总时长 cmd_retry_budget 秒
+cmd_max_attempts=8
+cmd_retry_budget=600
+# 连续 connect 失败达 reset_after 次 → 自动 reset 蓝牙芯片（0=禁用）；reset_cmd 用 system() 执行
+reset_after=2
+reset_cmd=reset_bt_target.sh 1 >> /var/log/humidctl.log 2>&1
 log=/var/log/humidctl.log
 # 温度 → 插座（小米智能插座 4，miIO UDP 54321）
 plug_ip=192.168.3.35

@@ -18,6 +18,10 @@ static void trim(char *s) {
 int cmd_load(const char *path, cmd_t *out) {
     out->workmode = -1;
     out->level = -1;
+    out->refresh = -1;
+    out->targethum = -1;
+    out->timer = -1;
+    out->repeat = -1;
     FILE *f = fopen(path, "r");
     if (!f) return 0;
     char line[256];
@@ -35,10 +39,21 @@ int cmd_load(const char *path, cmd_t *out) {
         } else if (!strcmp(k, "level")) {
             int n = atoi(v);
             if (n >= 1 && n <= 100) out->level = n;
+        } else if (!strcmp(k, "refresh")) {
+            if (atoi(v) != 0) out->refresh = 1;
+        } else if (!strcmp(k, "targethum")) {
+            int n = atoi(v);
+            if (n >= 0 && n <= 100) out->targethum = n;
+        } else if (!strcmp(k, "timer")) {
+            int n = atoi(v);
+            if (n >= 1 && n <= 4095) out->timer = n; /* 实测设备把 0 与 >4095 全钳到 4095 → 只接受 1..4095 */
+        } else if (!strcmp(k, "repeat")) {
+            int n = atoi(v);
+            if (n >= 0 && n <= 255) out->repeat = n;
         }
     }
     fclose(f);
     remove(path); /* 一次性：读完就删（执行与否都会删，避免重复触发） */
-    if (out->workmode < 0 && out->level < 0) return 0;
+    if (out->workmode < 0 && out->level < 0 && out->refresh < 0 && out->targethum < 0 && out->timer < 0 && out->repeat < 0) return 0;
     return 1;
 }

@@ -119,10 +119,16 @@ sh /data/gw3-btproxy.sh on
 ### status 新字段（/var/run/humidctl.status）
 - `humi_last_seen=<unix秒>`、`sensor_last_seen=<unix秒>`：最近一次在主扫描或窗口扫描里看到该 MAC 广播的时间（0=还没见过）。网页可用 `now - last_seen` 判在线（如 < 300s 在线）。
 - `level=<4.2 最近已知值>`（-1=未知）：来自业务快照解析（`mible_read_props`，4.1/4.2 等 4.x piid）。
-- `last_cmd=<workmode|level|none>`、`last_cmd_result=<ok|fail|空>`、`last_cmd_ts=<unix秒>`、`last_cmd_observed=<回读值|-1>`：最近一次命令文件执行结果。
+- `last_cmd=<workmode|level|refresh|none>`、`last_cmd_result=<ok|fail|空>`、`last_cmd_ts=<unix秒>`、`last_cmd_observed=<回读值|-1>`：最近一次命令文件执行结果。
+- `busy=0|1`：1=正在处理命令（连接/握手重试中）。网页在 `busy=1` 或 `now-last_cmd_ts<300` 时显示「连接中…」，不要判离线。
+- **长命令期间 status 也保持新鲜**：mible 的等待循环每 ~2s 触发 tick（`mible_set_tick`）→ 重写 status（`ts` 更新、`busy=1`）；`connect` 成功 / `login` 成功时把 `humi_last_seen` 置为当前时间（设备确实活着）。命令的 connect 预算 = 180s（`connect_and_login(..., budget_sec=180)`，超了就打 `connect budget (180s) exhausted → give up` 并记 fail）。
+- `last_read_ts=<unix秒>`：最近一次成功读 4.x 业务快照的时间（每次 `mible_read_props()` 成功即更新；从未读过=0）。网页判断 `now - last_read_ts > 300` → 写 `refresh=1` 到命令文件即可触发重读。
+- **4.x 只读属性（来自最近一次成功连上读到的业务快照，跨轮保留；未读过 = -1）**：
+  `battery=<4.8 电量%>`、`charging=<4.9 充电状态；2=充电中（之前实测）>`、`light44=<4.4 灯>`、`displayrh410=<4.10 显示>`、`repeat46=<4.6>`、`targethum43=<4.3 目标湿度>`、`timer45=<4.5 定时工作；uint16；65535=未设定时>`、`level=<4.2 喷雾大小>`。
+  （每次 `mible_read_props()` 成功都 merge 进全局快照；长时间没连上也保留上次值，不重置为 -1。）
 
 ### 命令文件（/var/run/humidctl.cmd，conf 可改 `cmdfile=`）
-- 网页写一行或多行 key=value：`workmode=0|1|2|3`（4.1 workmode：0=关 1=L1 2=L2 3=L3）、`level=1..100`（4.2 喷雾大小）。
+- 网页写一行或多行 key=value：`workmode=0|1|2|3`（4.1 workmode：0=关 1=L1 2=L2 3=L3）、`level=1..100`（4.2 喷雾大小）、`refresh=1`（只重读 4.x 快照：connect→login→read，不写任何 4.1/4.2）、`targethum=0..100`（写 4.3 目标湿度，u8）、`timer=1..65535`（写 4.5 定时工作，u16 type 0x30）、`repeat=0..255`（写 4.6 重复，u8）。
 - daemon 在每轮 poll 的 sleep 里以 **1 秒切片**每秒 `cmd_load()` 检查该文件；**读到即删除**（一次性，不重试）。
 - 执行：`connect_and_login`（窗口法/55s connect 等待/3 次尝试）→ 读 props（before）→ `mible_write_workmode` 或 `mible_write_u8(4,2,v)` → 回读 ≤30s 确认 → 日志
   `CMD workmode=<v> result=ok|fail observed=<v> wr=<0|负> (step=<n>)` 或 `CMD level=<v> result=… observed=…`。
@@ -132,6 +138,59 @@ sh /data/gw3-btproxy.sh on
 ## temp 未知时的约定（2026-12-28）
 - 扫描 break 改为 **`hum_dc >= 0 && have_temp_cycle`**（湿度+温度都拿到才提前结束；仍受 75s 超时）。
 - 温度未知时：日志 `RH … temp=unknown`、status `temp=unknown`（**不再写 -99**）；网页见 `temp` 为空/-99/unknown/缺失 一律显示「—（未知）」。
+
+## 4.5 auto-power-on（定时工作）语义（2026-12-28 实测）
+- 可写有效范围 **1..4095**（12-bit）：写 `timer=600` → 回读 600 ✔；写 `4096`/`65535` → 回读 **4095**（被钳到上限）；写 `0` → 回读 **4095**（不是清空/重置）。
+- 出厂默认 **65535**（=「未设置」）**写不回去**（写 65535 被存成 4095）。
+- 命令文件 `timer=` 只接受 1..4095（其它值忽略，文件仍被删、不触发命令）；UI 控件上限建议 4095，读到的 65535 显示「未设置/默认」。
+- 4.3 `targethum=`（0..100）：写 ACK 成功，但设备周期上报快照不含 4.3 → 回读 `observed=-1`，按规则记 `ok`；`targethum43` 状态字段仍为 -1。
+
+## 定时健康检查（health_sec，默认 600s）
+- 目的：加湿器有时会「自动停止」（4.1=0）但湿度策略仍要求加湿（target>0）—— 平时我们只在 target≠cur 才连，所以发现不了它停了。
+- 行为：daemon 每 `health_sec` 秒（0=禁用）连一次加湿器（connect_and_login，180s 预算）→ 读 4.x 快照（含 4.1）→
+  - 若 `4.1==0` 且按当前湿度策略 `decide_level(rh, cur)` 算出 `target>0` → 写回 target → 回读 ≤30s → 日志 `HEALTH stopped→reopen target=3 result=ok observed=3`；
+  - 否则 → 日志 `HEALTH cur=3 ok (target=3, rh=49)`；
+  - 连接/读失败 → `HEALTH result=fail reason=connect|read`（不影响主循环，下周期再试）。
+  - `auto_humidifier=0` → 跳过（`HEALTH skip auto_humidifier=0`）。
+- status 新增 `last_health_ts=<unix秒>`（最近一次健康检查时间）。
+
+## 命令重试队列 + 蓝牙 reset（2027-01-01）
+
+### 行为
+- `cmdfile_service`（主循环开头 + sleep 每 1s 切片调用）读命令文件：新命令 → 覆盖 pending、立即尝试。
+- **连接类失败**（`reason=connect`：窗口无广播 / connect -14 / login step8 / 180s 预算耗尽）→ **命令保留 pending**：
+  退避 `20s → 40s → 60s → 60s …`（`retry_backoff_sec`），到点自动再试；
+  最多 `cmd_max_attempts`（默认 8）次或总时长 `cmd_retry_budget`（默认 600s，从首次收到算）→ 放弃：`CMD … result=fail reason=connect attempts=N gave_up elapsed=…`。
+- **非连接类失败**（写后回读不一致等）→ 不重试：`CMD … result=fail attempts=N reason=non_connect`。
+- 任意新命令到达 → 覆盖旧 pending（以最后一次为准，`CMD override pending [old] → new cmd`）。
+- **连续 connect 失败**（auto+cmd 共用计数，连接成功即清零）达到 `reset_after`（默认 2）→ 自动 reset 蓝牙芯片：
+  `bg_close → system(reset_cmd) → sleep(4) → bg_open + hello（重试）`；日志：
+  `CONNECT_FAIL why=cmd consec=2/2 → BT_RESET`、`BT_RESET (after 2 connect fails) → reset chip + retry (cmd)`、`BT_RESET cmd rc=…`、`BT_RESET reinit ok (hello)|FAILED`；之后继续按退避重试。
+- 主循环自动路径（读 cur、DECISION→WRITE、HEALTH）同样走 `connect_tracked`（连续失败也会 reset）。
+- reset 期间 `busy=1`，tick 照常刷 status 的 ts。
+
+### conf 新键（默认值）
+`cmd_max_attempts=8`、`cmd_retry_budget=600`、`reset_after=2`、`reset_cmd=reset_bt_target.sh 1 >> /var/log/humidctl.log 2>&1`
+
+### status 新字段
+- `pending_cmd=workmode=0`（无则 `none`；多键用逗号，如 `workmode=0,level=50`）
+- `cmd_attempts=2`（已尝试次数）
+- `cmd_next_retry_ts=<unix>`（pending 时下次重试时间，无则 0）
+- 重试期间 `last_cmd_result=pending`；成功 `ok`（`last_cmd_observed` 为回读值）；最终失败 `fail`。
+
+### 日志示例
+```
+CMD received workmode=0 level=-1 refresh=-1 targethum=-1 timer=-1 repeat=-1 pending=[workmode=0]
+CMD workmode attempt=1/8 [workmode=0]
+CONNECT_FAIL why=cmd consec=1/2
+CMD workmode result=pending attempts=1 reason=connect next_retry_in=20s
+... (20s 后) CMD workmode attempt=2/8 [workmode=0]
+CONNECT_FAIL why=cmd consec=2/2 → BT_RESET
+BT_RESET (after 2 connect fails) → reset chip + retry (cmd)
+BT_RESET cmd rc=0 [reset_bt_target.sh 1 >> /var/log/humidctl.log 2>&1]
+BT_RESET reinit ok (hello)
+CMD workmode result=ok observed=0 attempts=2 [workmode=0]
+```
 
 ## 主循环 / 时序（重要，已实测）
 

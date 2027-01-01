@@ -26,6 +26,11 @@ typedef struct {
     char state_path[128];      /* 4.1 持久化文件 */
     int plug_gap_sec;
     int rh_low, rh_high, rh_stop, poll_sec;
+    int health_sec;            /* 定时健康检查周期（秒）；0=禁用 */
+    int cmd_max_attempts;      /* 命令连接类失败最多尝试次数（默认 8） */
+    int cmd_retry_budget;      /* 命令重试总时长预算（秒，默认 600） */
+    int reset_after;           /* 连续 connect 失败达 N 次 → 自动 reset 蓝牙芯片（默认 2；0=禁用） */
+    char reset_cmd[160];       /* reset 命令（system() / sh -c） */
     char logpath[128];
     int auto_humidifier;       /* 1=湿度→加湿器 控制开；0=关闭（不连加湿器/不写） */
     int auto_plug;             /* 1=温度→插座 控制开；0=关闭（不评估插座） */

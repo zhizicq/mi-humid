@@ -32,14 +32,29 @@
 #include "state.h"
 #include "conf.h"
 #include "cmdparse.h"
+#include "health.h"
+#include "retry.h"
 
 
 static time_t g_humi_last_seen = 0, g_sensor_last_seen = 0;
-static int g_level42 = -1;                 /* 4.2 最近已知值 */
+static time_t g_last_read_ts = 0;   /* 最近一次成功读 4.x 快照的时间 */
+static mible_props_t g_props;   /* 最近一次成功读到的 4.x 快照（跨轮保留）：4.1 workmode、4.2 level、4.3、4.4、4.6、4.8 battery、4.9 charging、4.10 … */
+static void props_merge(const mible_props_t *p) {
+    if (!p) return;
+    for (int i = 0; i < 32; i++) if (p->have[i]) { g_props.have[i] = 1; g_props.val[i] = p->val[i]; }
+    g_last_read_ts = time(NULL); /* 每次成功读快照就刷新 last_read_ts */
+}
 static char g_last_cmd[24] = "none";
 static char g_last_cmd_result[16] = "";
 static long g_last_cmd_ts = 0;
 static int g_last_cmd_observed = -1;
+static int g_rh = -1, g_cur = -1, g_plug_on = -1, g_plug_ok = 0;
+static int g_temp_dc = 0, g_have_temp = 0, g_sensor_adv = 0, g_humi_adv = 0, g_rssi = 0;
+static int g_busy = 0;           /* 1=正在处理命令（连接重试中） */
+static time_t g_last_health_ts = 0; /* 最近一次健康检查的时间 */
+static conf_t *g_conf = NULL;
+static void status_now(void);
+
 
 static uint64_t now_ms(void) {
     struct timespec ts;
@@ -328,7 +343,7 @@ static int scan_window_for_humi(bg_t *bg, uint64_t humi_mac, int secs, int *rssi
         bg_pkt_t pkt;
         int r = bg_next_pkt(bg, remain > 500 ? 500 : remain, &pkt);
         if (r < 0) break;
-        if (r == 0) continue;
+        if (r == 0) { mible_tick(); continue; }
         if (!pkt.is_evt || pkt.cls != 0x03) continue;
         uint64_t addr = 0; int rr = 0, evt = 0, ext = 0;
         if (pkt.id == 0x04 && pkt.plen >= 18) { ext = 1; addr = bg_mac_u64(pkt.payload + 1); rr = (int8_t)pkt.payload[13]; evt = pkt.payload[0]; }
@@ -353,8 +368,11 @@ static int scan_window_for_humi(bg_t *bg, uint64_t humi_mac, int secs, int *rssi
 
 /* 窗口策略：30s 内 ≥2 条 humidifier adv → 立刻 connect + login；否则继续等下一个窗口。
  * connect -14（等 opened 超时）→ 回扫描等下一窗口（不死等 26s×6）。返回 0=连上已登录 */
-static int connect_and_login(conf_t *c, bg_t *bg, mible_t *m, uint64_t humi_mac) {
+static int connect_and_login(conf_t *c, bg_t *bg, mible_t *m, uint64_t humi_mac, int budget_sec) {
+    uint64_t stop_at = 0;
+    if (budget_sec > 0) stop_at = now_ms() + (uint64_t)budget_sec * 1000;
     for (int round = 0; round < 8; round++) {
+        if (stop_at && now_ms() >= stop_at) { plog("connect budget (%ds) exhausted → give up", budget_sec); break; }
         int rssi = 0, nonconn = 0;
         int cnt = scan_window_for_humi(bg, humi_mac, 30, &rssi, &nonconn);
         if (cnt < 0) { plog("scan_window failed"); sleep(3); continue; }
@@ -365,14 +383,18 @@ static int connect_and_login(conf_t *c, bg_t *bg, mible_t *m, uint64_t humi_mac)
             int cr = mible_connect(m, bg, humi_mac, 0, 55000);
             if (cr == 0) {
                 plog("connected conn=%d", m->conn);
+                g_humi_last_seen = time(NULL); /* 连上 = 设备确实活着 */
+                status_now();
+                if (stop_at && now_ms() >= stop_at) { mible_disconnect(m); plog("connect budget (%ds) exhausted → give up", budget_sec); break; }
                 int lr = mible_login(m, c->humidifier_token, c->token_len, 8000);
-                if (lr == 0) { plog("login ok"); return 0; }
+                if (lr == 0) { plog("login ok"); g_humi_last_seen = time(NULL); status_now(); return 0; }
                 /* 握手失败（常见 step=8 概率性）→ 断开后立刻重连再试（设备此刻还在窗口内，别等下一个窗口） */
                 plog("login fail r=%d step=%d → disconnect + retry same window", lr, m->last_err_step);
                 mible_disconnect(m);
             } else {
                 plog("connect fail r=%d (step=%d)", cr, m->last_err_step);
             }
+            status_now();
             if (attempt < 2) sleep(6);
         }
     }
@@ -383,29 +405,115 @@ static int connect_and_login(conf_t *c, bg_t *bg, mible_t *m, uint64_t humi_mac)
 
 
 /* 命令文件（/var/run/humidctl.cmd）：workmode= / level=；一次执行、执行后文件已删 */
-static int process_cmdfile(conf_t *c, bg_t *bg, uint64_t humi_mac, int *cur) {
-    cmd_t cmd;
-    if (cmd_load(c->cmdfile, &cmd) != 1) return 0;
-    snprintf(g_last_cmd, sizeof(g_last_cmd), "%s", cmd.workmode >= 0 ? "workmode" : "level");
-    g_last_cmd_ts = (long)time(NULL);
-    g_last_cmd_result[0] = 0;
-    g_last_cmd_observed = -1;
-    plog("CMD received workmode=%d level=%d", cmd.workmode, cmd.level);
+/* ================= 命令重试队列（pending + 退避 + 连续失败 reset） ================= */
+static int g_pend_active = 0;         /* 1=有 pending 命令 */
+static cmd_t g_pend_cmd;
+static int g_pend_attempts = 0;       /* 已尝试次数（status cmd_attempts） */
+static long g_pend_first_ts = 0;      /* 首次收到该命令的时间（总预算基准） */
+static long g_pend_next_ts = 0;       /* 下一次可重试的 unix 时间（status cmd_next_retry_ts） */
+static char g_pend_desc[64] = "none";
+static int g_consec_connect_fails = 0; /* 连续 connect 失败计数（auto+cmd 共用） */
+
+#define CMD_RC_OK 0
+#define CMD_RC_CONNFAIL 1
+#define CMD_RC_FAIL 2
+
+static const char *cmd_name_of(const cmd_t *cmd) {
+    return cmd->workmode >= 0 ? "workmode" : cmd->level >= 0 ? "level" : cmd->targethum >= 0 ? "targethum" :
+           cmd->timer >= 0 ? "timer" : cmd->repeat >= 0 ? "repeat" : "refresh";
+}
+
+static void cmd_desc_of(const cmd_t *cmd, char *out, size_t n) {
+    size_t off = 0;
+    out[0] = 0;
+#define ADDF(k, v) do { if (off < n) off += (size_t)snprintf(out + off, n - off, "%s%s=%d", off ? "," : "", k, v); } while (0)
+    if (cmd->workmode >= 0) ADDF("workmode", cmd->workmode);
+    if (cmd->level >= 0) ADDF("level", cmd->level);
+    if (cmd->targethum >= 0) ADDF("targethum", cmd->targethum);
+    if (cmd->timer >= 0) ADDF("timer", cmd->timer);
+    if (cmd->repeat >= 0) ADDF("repeat", cmd->repeat);
+    if (cmd->refresh > 0) ADDF("refresh", cmd->refresh);
+#undef ADDF
+    if (!out[0]) snprintf(out, n, "none");
+}
+
+/* reset 蓝牙芯片：bg_close → reset 脚本 → sleep 4 → bg_open + hello（重试若干次）。
+ * 期间 busy=1、status 持续刷新；结束后恢复原 busy。 */
+static void bt_reset(conf_t *c, bg_t *bg, const char *why) {
+    int prev_busy = g_busy;
+    plog("BT_RESET (after %d connect fails) → reset chip + retry (%s)", g_consec_connect_fails, why);
+    g_busy = 1;
+    status_now();
+    bg_close(bg);
+    int rc = system(c->reset_cmd);
+    plog("BT_RESET cmd rc=%d [%s]", rc, c->reset_cmd);
+    sleep(4);
+    int ok = 0;
+    for (int i = 0; i < 8 && !ok; i++) {
+        if (bg_open(bg, c->serial) == 0) {
+            for (int k = 0; k < 5; k++) {
+                if (bg_cmd(bg, 0x01, 0x00, NULL, 0, NULL, 0, NULL, 1000) == 0) { ok = 1; break; }
+                sleep(1);
+            }
+            if (!ok) bg_close(bg);
+        }
+        if (!ok) sleep(2);
+    }
+    plog("BT_RESET reinit %s", ok ? "ok (hello)" : "FAILED");
+    g_busy = prev_busy;
+    status_now();
+}
+
+/* connect_and_login + 连续失败计数：连续失败达到 reset_after（>0）→ 自动 reset 一次并清零计数 */
+static int connect_tracked(conf_t *c, bg_t *bg, mible_t *m, uint64_t humi_mac, int budget_sec, const char *why) {
+    int r = connect_and_login(c, bg, m, humi_mac, budget_sec);
+    if (r == 0) { g_consec_connect_fails = 0; return 0; }
+    int do_reset = 0;
+    int prev = g_consec_connect_fails;
+    int after = retry_on_connect_fail(prev, c->reset_after, &do_reset);
+    int shown = do_reset ? prev + 1 : after;
+    plog("CONNECT_FAIL why=%s consec=%d/%d%s", why, shown, c->reset_after, do_reset ? " → BT_RESET" : "");
+    if (do_reset) {
+        g_consec_connect_fails = shown;
+        bt_reset(c, bg, why);
+        g_consec_connect_fails = 0;
+    } else {
+        g_consec_connect_fails = after;
+    }
+    return r;
+}
+
+/* 执行一次命令（不处理 pending/重试）：返回 CMD_RC_OK / CMD_RC_CONNFAIL（连接类，可重试）/ CMD_RC_FAIL（非连接类，终止） */
+static int cmd_exec_once(conf_t *c, bg_t *bg, uint64_t humi_mac, int *cur, const cmd_t *cmd) {
+    g_busy = 1;
+    status_now();
     mible_t m;
-    if (connect_and_login(c, bg, &m, humi_mac) != 0) {
-        plog("CMD %s result=fail reason=connect", g_last_cmd);
-        snprintf(g_last_cmd_result, sizeof(g_last_cmd_result), "fail");
-        return 1;
+    if (connect_tracked(c, bg, &m, humi_mac, 180, "cmd") != 0) {
+        g_busy = 0;
+        status_now();
+        return CMD_RC_CONNFAIL;
     }
     mible_props_t pr;
+    int read_ok = 0;
     if (mible_read_props(&m, &pr, 15000) == 0) {
-        if (pr.have[1]) *cur = pr.val[1];
-        if (pr.have[2]) g_level42 = pr.val[2];
+        if (pr.have[1]) { *cur = pr.val[1]; g_cur = *cur; }
+        props_merge(&pr);
         state_save(c->state_path, *cur);
+        read_ok = 1;
+        status_now();
+    }
+    if (cmd->workmode < 0 && cmd->level < 0 && cmd->targethum < 0 && cmd->timer < 0 && cmd->repeat < 0) {
+        /* 纯 refresh：只刷新快照（无任何写命令时） */
+        plog("CMD refresh result=%s cur=%d level=%d", read_ok ? "ok" : "fail", *cur,
+             g_props.have[2] ? g_props.val[2] : -1);
+        mible_disconnect(&m);
+        g_busy = 0;
+        status_now();
+        return read_ok ? CMD_RC_OK : CMD_RC_FAIL;
     }
     int all_ok = 1;
-    if (cmd.workmode >= 0) {
-        int wr = mible_write_workmode(&m, cmd.workmode, 8000);
+    if (cmd->workmode >= 0) {
+        int wr = mible_write_workmode(&m, cmd->workmode, 8000);
         int obs = -1;
         if (wr == 0) {
             uint64_t t0 = now_ms();
@@ -413,18 +521,18 @@ static int process_cmdfile(conf_t *c, bg_t *bg, uint64_t humi_mac, int *cur) {
                 mible_props_t p2;
                 if (mible_read_props(&m, &p2, 8000) == 0) {
                     if (p2.have[1]) obs = p2.val[1];
-                    if (p2.have[2]) g_level42 = p2.val[2];
+                    props_merge(&p2);
                 }
-                if (obs == cmd.workmode) break;
+                if (obs == cmd->workmode) break;
             }
         }
-        int ok1 = (obs == cmd.workmode);
-        plog("CMD workmode=%d result=%s observed=%d wr=%d (step=%d)", cmd.workmode, ok1 ? "ok" : "fail", obs, wr, m.last_err_step);
+        int ok1 = (obs == cmd->workmode);
+        plog("CMD workmode=%d result=%s observed=%d wr=%d (step=%d)", cmd->workmode, ok1 ? "ok" : "fail", obs, wr, m.last_err_step);
         if (ok1) { *cur = obs; state_save(c->state_path, *cur); } else all_ok = 0;
         g_last_cmd_observed = obs;
     }
-    if (cmd.level >= 0) {
-        int wr = mible_write_u8(&m, 4, 2, cmd.level, 8000);
+    if (cmd->level >= 0) {
+        int wr = mible_write_u8(&m, 4, 2, cmd->level, 8000);
         int obs = -1;
         if (wr == 0) {
             uint64_t t0 = now_ms();
@@ -434,16 +542,135 @@ static int process_cmdfile(conf_t *c, bg_t *bg, uint64_t humi_mac, int *cur) {
                     if (p2.have[2]) obs = p2.val[2];
                     if (p2.have[1]) *cur = p2.val[1];
                 }
-                if (obs == cmd.level) break;
+                if (obs == cmd->level) break;
             }
         }
-        int ok2 = (obs == cmd.level);
-        plog("CMD level=%d result=%s observed=%d wr=%d (step=%d)", cmd.level, ok2 ? "ok" : "fail", obs, wr, m.last_err_step);
-        if (ok2) { g_level42 = obs; state_save(c->state_path, *cur); } else all_ok = 0;
+        int ok2 = (obs == cmd->level);
+        plog("CMD level=%d result=%s observed=%d wr=%d (step=%d)", cmd->level, ok2 ? "ok" : "fail", obs, wr, m.last_err_step);
+        if (ok2) { g_props.have[2] = 1; g_props.val[2] = obs; state_save(c->state_path, *cur); } else all_ok = 0;
         g_last_cmd_observed = obs;
     }
-    snprintf(g_last_cmd_result, sizeof(g_last_cmd_result), "%s", all_ok ? "ok" : "fail");
+    /* 4.3 目标湿度（u8 0..100） */
+    if (cmd->targethum >= 0) {
+        int wr = mible_write_u8(&m, 4, 3, cmd->targethum, 8000);
+        int obs = -1;
+        if (wr == 0) {
+            uint64_t t0 = now_ms();
+            while (now_ms() - t0 < 30000 && !m.closed) {
+                mible_props_t p2;
+                if (mible_read_props(&m, &p2, 8000) == 0) { props_merge(&p2); if (p2.have[3]) obs = p2.val[3]; }
+                if (obs == cmd->targethum) break;
+            }
+        }
+        int ok3 = (wr == 0) && (obs < 0 || obs == cmd->targethum);
+        plog("CMD targethum=%d result=%s observed=%d wr=%d (step=%d)", cmd->targethum, ok3 ? "ok" : "fail", obs, wr, m.last_err_step);
+        if (obs >= 0) { g_props.have[3] = 1; g_props.val[3] = obs; }
+        if (!ok3) all_ok = 0;
+        g_last_cmd_observed = obs;
+    }
+    /* 4.5 定时工作（u16 1..4095，实测 12-bit） */
+    if (cmd->timer >= 0) {
+        int wr = mible_write_prop(&m, 4, 5, 0x30, (uint32_t)cmd->timer, 8000);
+        int obs = -1;
+        if (wr == 0) {
+            uint64_t t0 = now_ms();
+            while (now_ms() - t0 < 30000 && !m.closed) {
+                mible_props_t p2;
+                if (mible_read_props(&m, &p2, 8000) == 0) { props_merge(&p2); if (p2.have[5]) obs = p2.val[5]; }
+                if (obs == cmd->timer) break;
+            }
+        }
+        int ok4 = (wr == 0) && (obs < 0 || obs == cmd->timer);
+        plog("CMD timer=%d result=%s observed=%d wr=%d (step=%d)", cmd->timer, ok4 ? "ok" : "fail", obs, wr, m.last_err_step);
+        if (obs >= 0) { g_props.have[5] = 1; g_props.val[5] = obs; }
+        if (!ok4) all_ok = 0;
+        g_last_cmd_observed = obs;
+    }
+    /* 4.6 重复（u8 0..255） */
+    if (cmd->repeat >= 0) {
+        int wr = mible_write_u8(&m, 4, 6, cmd->repeat, 8000);
+        int obs = -1;
+        if (wr == 0) {
+            uint64_t t0 = now_ms();
+            while (now_ms() - t0 < 30000 && !m.closed) {
+                mible_props_t p2;
+                if (mible_read_props(&m, &p2, 8000) == 0) { props_merge(&p2); if (p2.have[6]) obs = p2.val[6]; }
+                if (obs == cmd->repeat) break;
+            }
+        }
+        int ok5 = (wr == 0) && (obs < 0 || obs == cmd->repeat);
+        plog("CMD repeat=%d result=%s observed=%d wr=%d (step=%d)", cmd->repeat, ok5 ? "ok" : "fail", obs, wr, m.last_err_step);
+        if (obs >= 0) { g_props.have[6] = 1; g_props.val[6] = obs; }
+        if (!ok5) all_ok = 0;
+        g_last_cmd_observed = obs;
+    }
     mible_disconnect(&m);
+    g_cur = *cur;
+    g_busy = 0;
+    status_now();
+    return all_ok ? CMD_RC_OK : CMD_RC_FAIL;
+}
+
+/* 命令服务：每次调用（主循环开头 + sleep 每 1s 切片）：
+ *   1) 读命令文件（若有新命令 → 覆盖 pending，立即尝试）
+ *   2) 若 pending 且到点 → 尝试一次；连接类失败 → 退避重试 / 达上限（次数或总预算）放弃
+ * 返回 1 表示本次调用做了尝试（sleep 切片里据此跳出继续主循环）。 */
+static int cmdfile_service(conf_t *c, bg_t *bg, uint64_t humi_mac, int *cur) {
+    cmd_t nc;
+    if (cmd_load(c->cmdfile, &nc) == 1) {
+        if (g_pend_active) plog("CMD override pending [%s] → new cmd", g_pend_desc);
+        g_pend_cmd = nc;
+        g_pend_active = 1;
+        g_pend_attempts = 0;
+        g_pend_first_ts = (long)time(NULL);
+        g_pend_next_ts = g_pend_first_ts;
+        cmd_desc_of(&nc, g_pend_desc, sizeof(g_pend_desc));
+        snprintf(g_last_cmd, sizeof(g_last_cmd), "%s", cmd_name_of(&nc));
+        g_last_cmd_ts = (long)time(NULL);
+        g_last_cmd_observed = -1;
+        plog("CMD received workmode=%d level=%d refresh=%d targethum=%d timer=%d repeat=%d pending=[%s]",
+             nc.workmode, nc.level, nc.refresh, nc.targethum, nc.timer, nc.repeat, g_pend_desc);
+        snprintf(g_last_cmd_result, sizeof(g_last_cmd_result), "pending");
+        status_now();
+    }
+    if (!g_pend_active) return 0;
+    long now = (long)time(NULL);
+    if (now < g_pend_next_ts) return 0;
+
+    const char *name = cmd_name_of(&g_pend_cmd);
+    g_pend_attempts++;
+    plog("CMD %s attempt=%d/%d [%s]", name, g_pend_attempts, c->cmd_max_attempts, g_pend_desc);
+    int rc = cmd_exec_once(c, bg, humi_mac, cur, &g_pend_cmd);
+    now = (long)time(NULL); /* ★ 重新取当前时间：exec 可能耗时数分钟（不能用尝试开始时的 now 算 next_retry_ts） */
+    if (rc == CMD_RC_OK) {
+        g_pend_active = 0;
+        snprintf(g_last_cmd_result, sizeof(g_last_cmd_result), "ok");
+        plog("CMD %s result=ok attempts=%d [%s]", name, g_pend_attempts, g_pend_desc);
+        status_now();
+        return 1;
+    }
+    if (rc == CMD_RC_FAIL) {
+        g_pend_active = 0;
+        snprintf(g_last_cmd_result, sizeof(g_last_cmd_result), "fail");
+        plog("CMD %s result=fail attempts=%d reason=non_connect [%s]", name, g_pend_attempts, g_pend_desc);
+        status_now();
+        return 1;
+    }
+    /* CMD_RC_CONNFAIL：连接类失败 → 预算内保留 pending 并退避 */
+    long elapsed = now - g_pend_first_ts;
+    if (retry_should_give_up(g_pend_attempts, c->cmd_max_attempts, elapsed, c->cmd_retry_budget)) {
+        g_pend_active = 0;
+        snprintf(g_last_cmd_result, sizeof(g_last_cmd_result), "fail");
+        plog("CMD %s result=fail reason=connect attempts=%d gave_up elapsed=%lds [%s]", name, g_pend_attempts, elapsed, g_pend_desc);
+        g_pend_next_ts = 0;
+        status_now();
+        return 1;
+    }
+    int delay = retry_backoff_sec(g_pend_attempts);
+    g_pend_next_ts = now + delay;
+    snprintf(g_last_cmd_result, sizeof(g_last_cmd_result), "pending");
+    plog("CMD %s result=pending attempts=%d reason=connect next_retry_in=%ds", name, g_pend_attempts, delay);
+    status_now();
     return 1;
 }
 
@@ -466,19 +693,101 @@ static void write_status(const conf_t *c, int rh, int cur, int plug_on, int plug
         char tsbuf[16];
         if (have_temp) snprintf(tsbuf, sizeof(tsbuf), "%.1f", temp_dc / 10.0);
         else snprintf(tsbuf, sizeof(tsbuf), "unknown");
-        fprintf(f, "ts=%ld rh=%d temp=%s cur=%d plug=%s auto_humidifier=%d auto_plug=%d sensor_adv=%d humi_adv=%d rssi=%d rh_low=%d rh_high=%d rh_stop=%d temp_off=%d temp_on=%d humi_last_seen=%ld sensor_last_seen=%ld level=%d last_cmd=%s last_cmd_result=%s last_cmd_ts=%ld last_cmd_observed=%d\n",
-            (long)time(NULL), rh, tsbuf, cur,
+        fprintf(f, "ts=%ld rh=%d temp=%s cur=%d busy=%d plug=%s auto_humidifier=%d auto_plug=%d sensor_adv=%d humi_adv=%d rssi=%d rh_low=%d rh_high=%d rh_stop=%d temp_off=%d temp_on=%d humi_last_seen=%ld sensor_last_seen=%ld last_read_ts=%ld last_health_ts=%ld level=%d battery=%d charging=%d light44=%d displayrh410=%d repeat46=%d targethum43=%d timer45=%d last_cmd=%s last_cmd_result=%s last_cmd_ts=%ld last_cmd_observed=%d pending_cmd=%s cmd_attempts=%d cmd_next_retry_ts=%ld\n",
+            (long)time(NULL), rh, tsbuf, cur, g_busy,
             plug_ok ? (plug_on ? "on" : "off") : "unknown",
             c->auto_humidifier, c->auto_plug, sensor_adv, humi_adv, rssi,
             c->rh_low, c->rh_high, c->rh_stop, c->temp_off, c->temp_on,
-            (long)g_humi_last_seen, (long)g_sensor_last_seen, g_level42,
-            g_last_cmd, g_last_cmd_result, g_last_cmd_ts, g_last_cmd_observed);
+            (long)g_humi_last_seen, (long)g_sensor_last_seen, (long)g_last_read_ts, (long)g_last_health_ts,
+            g_props.have[2] ? g_props.val[2] : -1,
+            g_props.have[8] ? g_props.val[8] : -1,
+            g_props.have[9] ? g_props.val[9] : -1,
+            g_props.have[4] ? g_props.val[4] : -1,
+            g_props.have[10] ? g_props.val[10] : -1,
+            g_props.have[6] ? g_props.val[6] : -1,
+            g_props.have[3] ? g_props.val[3] : -1,
+            g_props.have[5] ? g_props.val[5] : -1,
+            g_last_cmd, g_last_cmd_result, g_last_cmd_ts, g_last_cmd_observed,
+            g_pend_active ? g_pend_desc : "none", g_pend_attempts, g_pend_active ? g_pend_next_ts : 0L);
     }
     fclose(f);
     rename(tmp, path);
 }
 
+
+/* 定时健康检查：连一次加湿器读 4.1；若 4.1==0（自动停止）且策略 target>0 → 写回 target。
+ * 由主循环按 c->health_sec 周期触发；auto_humidifier=0 时跳过。 */
+static void health_check(conf_t *c, bg_t *bg, uint64_t humi_mac, int *cur) {
+    if (!c->auto_humidifier) { plog("HEALTH skip auto_humidifier=0"); return; }
+    plog("HEALTH start (health_sec=%d) cur=%d rh=%d", c->health_sec, *cur, g_rh);
+    g_busy = 1;
+    status_now();
+    mible_t m;
+    if (connect_tracked(c, bg, &m, humi_mac, 180, "health") != 0) {
+        plog("HEALTH result=fail reason=connect");
+        g_busy = 0;
+        g_last_health_ts = time(NULL);
+        status_now();
+        return;
+    }
+    mible_props_t pr;
+    int read_ok = 0;
+    if (mible_read_props(&m, &pr, 15000) == 0) {
+        if (pr.have[1]) { *cur = pr.val[1]; g_cur = *cur; }
+        props_merge(&pr);
+        state_save(c->state_path, *cur);
+        read_ok = 1;
+    }
+    if (!read_ok) {
+        plog("HEALTH result=fail reason=read cur=%d", *cur);
+        mible_disconnect(&m);
+        g_busy = 0;
+        g_last_health_ts = time(NULL);
+        status_now();
+        return;
+    }
+    int cur_now = *cur;
+    int rh = g_rh;
+    if (rh < 0) {
+        plog("HEALTH cur=%d rh=unknown → no action", cur_now);
+    } else {
+        int target = decide_level(c, rh, cur_now);
+        if (health_should_reopen(cur_now, target)) {
+            int wr = mible_write_workmode(&m, target, 8000);
+            int obs = -1;
+            if (wr == 0) {
+                uint64_t t0 = now_ms();
+                while (now_ms() - t0 < 30000 && !m.closed) {
+                    mible_props_t p2;
+                    if (mible_read_props(&m, &p2, 8000) == 0) {
+                        props_merge(&p2);
+                        if (p2.have[1]) obs = p2.val[1];
+                    }
+                    if (obs == target) break;
+                }
+            }
+            int ok = (obs == target);
+            if (ok) { *cur = obs; g_cur = obs; state_save(c->state_path, obs); }
+            plog("HEALTH stopped→reopen target=%d result=%s observed=%d wr=%d (step=%d)", target, ok ? "ok" : "fail", obs, wr, m.last_err_step);
+        } else {
+            plog("HEALTH cur=%d ok (target=%d, rh=%d)", cur_now, target, rh);
+        }
+    }
+    mible_disconnect(&m);
+    g_busy = 0;
+    g_last_health_ts = time(NULL);
+    status_now();
+}
+
+/* 用全局快照随时写 status（命令/连接期间的 tick 也走这里） */
+static void status_now(void) {
+    if (!g_conf) return;
+    write_status(g_conf, g_rh, g_cur, g_plug_on, g_plug_ok, g_temp_dc, g_have_temp, g_sensor_adv, g_humi_adv, g_rssi);
+}
+
 static int cmd_run(conf_t *c) {
+    g_conf = c;
+    mible_set_tick(status_now);
     {
         /* app_monitor 只看 /tmp/bt_dont_need_startup 是否存在（见 ble-probe 笔记） */
         FILE *f = fopen("/tmp/bt_dont_need_startup", "w");
@@ -522,7 +831,13 @@ static int cmd_run(conf_t *c) {
             }
         }
         int plug_wanted = (c->plug_ip[0] && c->have_plug_token);
-        process_cmdfile(c, &bg, humi_mac, &cur);
+        cmdfile_service(c, &bg, humi_mac, &cur);
+        {
+            time_t nowh = time(NULL);
+            if (c->health_sec > 0 && (g_last_health_ts == 0 || (long)nowh - (long)g_last_health_ts >= (long)c->health_sec)) {
+                health_check(c, &bg, humi_mac, &cur);
+            }
+        }
         /* 1) 扫描收湿度（最多 75s），同时记录 humidifier adv 数 */
         int hum_dc = -1, temp_dc = 0, humi_adv = 0, sensor_adv = 0, rssi = 0, have_temp_cycle = 0;
         if (start_scan(&bg) != 0) { plog("start_scan failed"); sleep(5); continue; }
@@ -533,7 +848,7 @@ static int cmd_run(conf_t *c) {
             bg_pkt_t pkt;
             int r = bg_next_pkt(&bg, remain > 500 ? 500 : remain, &pkt);
             if (r < 0) { plog("bg read error"); sleep(5); break; }
-            if (r == 0) continue;
+            if (r == 0) { mible_tick(); continue; }
             if (!pkt.is_evt || pkt.cls != 0x03) continue;
             uint64_t addr = 0; const uint8_t *data = NULL; size_t dlen = 0; int rr = 0;
             if (pkt.id == 0x04 && pkt.plen >= 18) { addr = bg_mac_u64(pkt.payload + 1); rr = (int8_t)pkt.payload[13]; data = pkt.payload + 18; dlen = pkt.plen - 18; }
@@ -614,13 +929,13 @@ static int cmd_run(conf_t *c) {
         /* 2) 未知当前档位 → 连一次读 4.1 */
         if (cur < 0) {
             mible_t m;
-            if (connect_and_login(c, &bg, &m, humi_mac) == 0) {
+            if (connect_tracked(c, &bg, &m, humi_mac, 0, "read-cur") == 0) {
                 int wm = -1;
                 {
                     mible_props_t pr;
                     if (mible_read_props(&m, &pr, 15000) == 0) {
                         cur = pr.val[1]; wm = cur;
-                        if (pr.have[2]) g_level42 = pr.val[2];
+                        props_merge(&pr);
                         plog("current 4.1=%d level42=%d", cur, pr.have[2] ? pr.val[2] : -1);
                         state_save(c->state_path, cur);
                     }
@@ -635,13 +950,13 @@ static int cmd_run(conf_t *c) {
         } else {
             plog("DECISION target=%d rh=%d cur=%d → connect humidifier", target, rh, cur);
             mible_t m;
-            if (connect_and_login(c, &bg, &m, humi_mac) == 0) {
+            if (connect_tracked(c, &bg, &m, humi_mac, 0, "write") == 0) {
                 int wm = -1;
                 {
                     mible_props_t pr;
                     if (mible_read_props(&m, &pr, 15000) == 0) {
                         cur = pr.val[1]; wm = cur;
-                        if (pr.have[2]) g_level42 = pr.val[2];
+                        props_merge(&pr);
                         state_save(c->state_path, cur);
                         target = decide_level(c, rh, cur);
                     }
@@ -657,7 +972,7 @@ static int cmd_run(conf_t *c) {
                         uint64_t t0 = now_ms();
                         while (now_ms() - t0 < 90000 && !m.closed) {
                             int w2 = -1;
-                            { mible_props_t p2; if (mible_read_props(&m, &p2, 8000) == 0) { observed = p2.val[1]; if (p2.have[2]) g_level42 = p2.val[2]; } }
+                            { mible_props_t p2; if (mible_read_props(&m, &p2, 8000) == 0) { observed = p2.val[1]; props_merge(&p2); } }
                             if (observed == target) break;
                             usleep(3000000);
                         }
@@ -672,11 +987,14 @@ static int cmd_run(conf_t *c) {
             }
         }
         } /* end auto_humidifier */
+        g_rh = rh; g_cur = cur; g_plug_on = plug_on; g_plug_ok = plug_ok;
+        g_temp_dc = last_temp_dc; g_have_temp = have_last_temp;
+        g_sensor_adv = sensor_adv; g_humi_adv = humi_adv; g_rssi = rssi;
         write_status(c, rh, cur, plug_on, plug_ok, last_temp_dc, have_last_temp, sensor_adv, humi_adv, rssi);
         plog("sleep %ds", c->poll_sec);
         { int poll = c->poll_sec; if (poll < 1) poll = 1;
           for (int s2 = 0; s2 < poll; s2++) {
-              if (process_cmdfile(c, &bg, humi_mac, &cur)) break;
+              if (cmdfile_service(c, &bg, humi_mac, &cur)) break;
               sleep(1);
           } }
     }

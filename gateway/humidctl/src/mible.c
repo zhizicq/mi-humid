@@ -17,6 +17,17 @@ static uint64_t now_ms(void) {
     return (uint64_t)ts.tv_sec * 1000 + (uint64_t)(ts.tv_nsec / 1000000);
 }
 
+static void (*g_tick)(void);
+void mible_set_tick(void (*fn)(void)) { g_tick = fn; }
+static void tick_maybe(void) {
+    static uint64_t last = 0;
+    if (!g_tick) return;
+    uint64_t t = now_ms();
+    if (last == 0 || t - last >= 2000) { last = t; g_tick(); }
+}
+
+void mible_tick(void) { tick_maybe(); }
+
 static int hexv(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -38,6 +49,7 @@ static void note_push(mible_t *m, uint16_t handle, const uint8_t *d, size_t len)
 
 /* 读一个 BGAPI 包并分派（通知入队 / 连接事件 / 响应缓存）。返回 1=处理了, 0=超时, <0=错误 */
 static int pump_one(mible_t *m, int timeout_ms) {
+    tick_maybe();
     bg_pkt_t p;
     int r = bg_next_pkt(m->bg, timeout_ms, &p);
     if (r <= 0) return r;
@@ -386,25 +398,31 @@ int mible_read41(mible_t *m, int *wm, int timeout_ms) {
     return r;
 }
 
-/* 构造并发送 4.x u8 写帧（declare → 双写密文 → 等 ACK）。返回 0=有 ACK */
-int mible_write_u8(mible_t *m, int siid, int piid, int value, int timeout_ms) {
+/* 构造并发送 4.x 属性写帧（declare → 双写密文 → 等 ACK）。返回 0=有 ACK
+ * type: 0x10=u8(1B) / 0x30=u16(2B LE) / 0x50=u32(4B LE) */
+int mible_write_prop(mible_t *m, int siid, int piid, int type, uint32_t value, int timeout_ms) {
     if (!m->keys_ok) { m->last_err_step = 200; return -200; }
-    if (value < 0 || value > 255 || siid < 0 || siid > 255 || piid < 0 || piid > 255) { m->last_err_step = 201; return -201; }
+    int vl = (type == 0x10) ? 1 : (type == 0x30) ? 2 : (type == 0x50) ? 4 : 0;
+    if (!vl || siid < 0 || siid > 255 || piid < 0 || piid > 255) { m->last_err_step = 201; return -201; }
+    if (type == 0x10 && value > 0xffu) { m->last_err_step = 201; return -201; }
+    if (type == 0x30 && value > 0xffffu) { m->last_err_step = 201; return -201; }
     /* 1) declare */
     if (wwr_hex(m, 0x0021, "000000000100") != 0) { m->last_err_step = 202; return -202; }
     {
         mb_note_t n;
         if (wait_note(m, 0x0021, "00000101", &n, timeout_ms) != 0) { m->last_err_step = 203; return -203; }
     }
-    /* 2) 明文：0c 20 | ctr(2 LE) | 00 01 | 04 01 00 01 10 <val> */
-    uint8_t plain[12];
-    plain[0] = 0x0c; plain[1] = 0x20;
+    /* 2) 明文：total | 0x20 | ctr(2 LE) | 00 01 | siid piid 00 vl type value(LE) */
+    uint8_t plain[16];
+    memset(plain, 0, sizeof(plain));
+    int total = 11 + vl;
+    plain[0] = (uint8_t)total; plain[1] = 0x20;
     plain[2] = (uint8_t)(m->tx_plain & 0xff);
     plain[3] = (uint8_t)(m->tx_plain >> 8);
     plain[4] = 0x00;
     plain[5] = 0x01;
-    plain[6] = (uint8_t)siid; plain[7] = (uint8_t)piid; plain[8] = 0x00; plain[9] = 0x01; plain[10] = 0x10;
-    plain[11] = (uint8_t)value;
+    plain[6] = (uint8_t)siid; plain[7] = (uint8_t)piid; plain[8] = 0x00; plain[9] = (uint8_t)vl; plain[10] = (uint8_t)type;
+    for (int i = 0; i < vl; i++) plain[11 + i] = (uint8_t)((value >> (8 * i)) & 0xff);
     /* 3) CCM encrypt（appKey/appIv，counter=tx_ccm） */
     uint8_t nonce[12];
     memcpy(nonce, m->appIv, 4);
@@ -412,18 +430,19 @@ int mible_write_u8(mible_t *m, int siid, int piid, int value, int timeout_ms) {
     nonce[8] = (uint8_t)(m->tx_ccm & 0xff);
     nonce[9] = (uint8_t)(m->tx_ccm >> 8);
     nonce[10] = 0; nonce[11] = 0;
-    uint8_t ct[12], tag[4];
-    if (ccm_encrypt(m->appKey, nonce, 12, NULL, 0, plain, 12, ct, tag, 4) != 0) { m->last_err_step = 204; return -204; }
-    uint8_t frame[4 + 12 + 4];
+    uint8_t ct[16], tag[4];
+    if (ccm_encrypt(m->appKey, nonce, 12, NULL, 0, plain, (size_t)total, ct, tag, 4) != 0) { m->last_err_step = 204; return -204; }
+    uint8_t frame[4 + 16 + 4];
     frame[0] = 0x01; frame[1] = 0x00;
     frame[2] = (uint8_t)(m->tx_ccm & 0xff);
     frame[3] = (uint8_t)(m->tx_ccm >> 8);
-    memcpy(frame + 4, ct, 12);
-    memcpy(frame + 16, tag, 4);
+    memcpy(frame + 4, ct, (size_t)total);
+    memcpy(frame + 4 + total, tag, 4);
+    int flen = 4 + total + 4;
     /* 4) 双写（间隔 14ms） */
-    if (wwr(m, 0x0021, frame, sizeof(frame)) != 0) { m->last_err_step = 205; return -205; }
+    if (wwr(m, 0x0021, frame, (size_t)flen) != 0) { m->last_err_step = 205; return -205; }
     usleep(14000);
-    if (wwr(m, 0x0021, frame, sizeof(frame)) != 0) { m->last_err_step = 206; return -206; }
+    if (wwr(m, 0x0021, frame, (size_t)flen) != 0) { m->last_err_step = 206; return -206; }
     /* 5) 等 ACK（0x0021 上的 00000100） */
     {
         mb_note_t n;
@@ -445,6 +464,12 @@ int mible_write_u8(mible_t *m, int siid, int piid, int value, int timeout_ms) {
         }
     }
     return 0;
+}
+
+/* 写 4.x u8 属性 = write_prop(type 0x10) */
+int mible_write_u8(mible_t *m, int siid, int piid, int value, int timeout_ms) {
+    if (value < 0 || value > 255) { m->last_err_step = 201; return -201; }
+    return mible_write_prop(m, siid, piid, 0x10, (uint32_t)value, timeout_ms);
 }
 
 int mible_write_workmode(mible_t *m, int value, int timeout_ms) {

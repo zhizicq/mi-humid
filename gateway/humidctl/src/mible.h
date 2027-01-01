@@ -43,6 +43,11 @@ typedef struct {
  * 失败时已发 le_connection_close + end_procedure。*/
 int mible_connect(mible_t *m, bg_t *bg, uint64_t mac, int addr_type, int timeout_ms);
 
+/* 长等待期间（connect/login/read 的 pump 循环）每 ~2s 调一次 tick（可空），用于刷新 status 时间戳 */
+void mible_set_tick(void (*fn)(void));
+/* 外部循环（如 window 扫描）里手动调：按 ~2s 节流触发 tick */
+void mible_tick(void);
+
 /* 断开 + end_procedure（可重复调用） */
 void mible_disconnect(mible_t *m);
 
@@ -58,6 +63,8 @@ int mible_read_props(mible_t *m, mible_props_t *out, int timeout_ms);
  * 会自动写 CCCD(0x0022/0x0025)=0100（首次），并对每个 0x0024 推送回 ack(00000300)。 */
 int mible_read41(mible_t *m, int *wm, int timeout_ms);
 
+/* 写任意 4.x 属性：type 0x10=u8 / 0x30=u16 / 0x50=u32（value 小端写入 TLV）。返回 0=收到 ACK */
+int mible_write_prop(mible_t *m, int siid, int piid, int type, uint32_t value, int timeout_ms);
 /* 写任意 4.x u8 属性（type 0x10；siid=4, piid=1/2/…）。返回 0=收到 ACK */
 int mible_write_u8(mible_t *m, int siid, int piid, int value, int timeout_ms);
 /* 写 4.1 workmode（= write_u8(4,1,…)）；返回 0=收到 ACK */
