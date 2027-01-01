@@ -760,7 +760,7 @@ async function gwStatus() {
   const kv = parseKv(r.output);
   if (!('ts' in kv) && !('rh' in kv)) return { ok: false, error: 'no_status' };
   const out = {};
-  for (const k of ['ts', 'rh', 'temp', 'cur', 'plug', 'auto_humidifier', 'auto_plug', 'sensor_adv', 'humi_adv', 'rssi', 'rh_low', 'rh_high', 'rh_stop', 'temp_off', 'temp_on', 'humi_last_seen', 'sensor_last_seen', 'level', 'last_cmd', 'last_cmd_result', 'last_cmd_ts', 'last_cmd_observed', 'battery', 'charging', 'light44', 'displayrh410', 'repeat46', 'targethum43', 'timer45', 'last_read_ts', 'busy']) {
+  for (const k of ['ts', 'rh', 'temp', 'cur', 'plug', 'auto_humidifier', 'auto_plug', 'sensor_adv', 'humi_adv', 'rssi', 'rh_low', 'rh_high', 'rh_stop', 'temp_off', 'temp_on', 'humi_last_seen', 'sensor_last_seen', 'level', 'last_cmd', 'last_cmd_result', 'last_cmd_ts', 'last_cmd_observed', 'battery', 'charging', 'light44', 'displayrh410', 'repeat46', 'targethum43', 'timer45', 'last_read_ts', 'busy', 'pending_cmd', 'cmd_attempts', 'cmd_next_retry_ts', 'bt_reset_ts']) {
     if (k in kv) out[k] = (k === 'plug') ? kv[k] : gwNum(kv[k]);
   }
   return { ok: true, status: out };
@@ -1116,6 +1116,56 @@ function coerceSet(it, raw) {
   return { ok: true, value: String(raw === undefined ? '' : raw) };
 }
 
+function fmtHms(tsSec) {
+  const n = Number(tsSec);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const d = new Date(n * 1000);
+  const p = (x) => String(x).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+// 命令执行状态（daemon status：pending_cmd / cmd_attempts / cmd_next_retry_ts / bt_reset_ts / last_cmd*）
+function cmdStateOf(st) {
+  if (!st) return null;
+  const hasPending = Object.prototype.hasOwnProperty.call(st, 'pending_cmd');
+  const hasRetry = Object.prototype.hasOwnProperty.call(st, 'cmd_attempts') || Object.prototype.hasOwnProperty.call(st, 'cmd_next_retry_ts') || Object.prototype.hasOwnProperty.call(st, 'bt_reset_ts');
+  if (!hasPending && !hasRetry) return null; // 旧 daemon 没有这些字段 → 不显示
+  const pending = String(st.pending_cmd === undefined || st.pending_cmd === null ? '' : st.pending_cmd).trim();
+  const attempts = Number(st.cmd_attempts);
+  const nextRetry = Number(st.cmd_next_retry_ts);
+  const btReset = Number(st.bt_reset_ts);
+  const lastResult = st.last_cmd_result ? String(st.last_cmd_result) : '';
+  const lastCmd = st.last_cmd ? String(st.last_cmd) : '';
+  const obs = st.last_cmd_observed;
+  const ts = Number(st.ts) || 0;
+  const recentReset = (btReset > 0 && ts > 0 && (ts - btReset) <= 1800);
+  const resetNote = recentReset ? ' · 已自动复位蓝牙芯片重试' : '';
+  if (pending && pending !== 'none') {
+    let txt = '⏳ 已下发 ' + pending + '，等待网关执行';
+    const bits = [];
+    if (Number.isFinite(attempts) && attempts > 0) bits.push('第 ' + attempts + ' 次尝试');
+    if (Number.isFinite(nextRetry) && nextRetry > 0) bits.push('下次重试 ' + fmtHms(nextRetry));
+    if (bits.length) txt += '（' + bits.join('，') + '）';
+    txt += resetNote;
+    return { kind: 'pending', text: txt };
+  }
+  if (lastResult === 'ok') {
+    let txt = '✔ 已执行';
+    if (lastCmd) txt += ' ' + lastCmd;
+    if (obs !== undefined && obs !== '' && Number(obs) >= 0) txt += ' = ' + obs;
+    if (Number.isFinite(attempts) && attempts > 1) txt += '（共 ' + attempts + ' 次尝试）';
+    txt += resetNote;
+    return { kind: 'ok', text: txt };
+  }
+  if (lastResult === 'fail') {
+    let txt = '✘ 连接失败';
+    if (lastCmd) txt += '（' + lastCmd + '）';
+    if (Number.isFinite(attempts) && attempts > 0) txt += ' · 已重试 ' + attempts + ' 次';
+    txt += resetNote;
+    return { kind: 'fail', text: txt };
+  }
+  return null;
+}
+
 async function humidifierCmd(kind, value) {
   const n = Number(value);
   let line = '';
@@ -1130,7 +1180,7 @@ async function humidifierCmd(kind, value) {
   await new Promise((res) => setTimeout(res, 1200));
   const st = await gwStatus();
   const s = (st.ok && st.status) || {};
-  return { ok: true, sent: line, last_cmd: s.last_cmd, last_cmd_ts: s.last_cmd_ts, last_cmd_result: s.last_cmd_result, cur: s.cur, level: s.level, observed: s.last_cmd_observed };
+  return { ok: true, pending: true, note: '已下发，等待网关执行（ok=true 仅表示命令已写入 cmd 文件，非执行成功）', sent: line, pending_cmd: s.pending_cmd, cmd_attempts: s.cmd_attempts, cmd_next_retry_ts: s.cmd_next_retry_ts, last_cmd: s.last_cmd, last_cmd_ts: s.last_cmd_ts, last_cmd_result: s.last_cmd_result, cur: s.cur, level: s.level, observed: s.last_cmd_observed };
 }
 
 let lastRefreshReqAt = 0;
@@ -1412,7 +1462,8 @@ function loginPage(login, err) {
     + '</div></body></html>';
 }
 
-function deviceDetailPage(dev, vals) {
+function deviceDetailPage(dev, vals, st) {
+  const stx = st || {};
   const vmap = (vals && vals.values) || {};
   const rec = Array.isArray(dev.recommended) ? dev.recommended : [];
   const all = [...(dev.writable || []), ...(dev.readonly || [])];
@@ -1491,6 +1542,7 @@ function deviceDetailPage(dev, vals) {
   const errs = (vals && vals.errors && vals.errors.length) ? '<div class="warnbox">读取部分属性失败：' + esc(vals.errors.join(', ')) + '</div>' : '';
   let ctlNote = canCtl ? '' : '<div class="warnbox">该设备在本页面暂不支持控制（control.path ' + esc(dev.control ? dev.control.path : '无控制矩阵') + '）。</div>';
   if (/humidifier/i.test(String(dev.model || ''))) ctlNote += '<div class="warnbox">提示：若 auto_humidifier=1，下一轮自动逻辑可能按阈值把档位（4.1）改回；喷雾大小/定时/重复等手动设置不受阈值影响。</div>';
+  const cs = (dev.link === 'ble') ? cmdStateOf(stx) : null;
   const didJson = JSON.stringify(dev.did || '').replace(/</g, '\\u003c');
 
   const cli = `
@@ -1516,6 +1568,21 @@ document.querySelectorAll('.setbtn').forEach(function(b){
     } catch (e) { m.className = 'msg err'; m.textContent = '失败: ' + e; }
   });
 });
+function setCmdState(a){
+  var e = document.getElementById('cmdstate');
+  if (!e) return;
+  if (!a) { e.style.display = 'none'; return; }
+  e.style.display = '';
+  e.className = 'cmdstate ' + a.kind;
+  e.textContent = a.text;
+}
+setInterval(async function(){
+  try {
+    var r = await fetch('/api/panel/status', { cache: 'no-store' });
+    var j = await r.json();
+    if (j && j.ok && typeof j.cmdState !== 'undefined') setCmdState(j.cmdState);
+  } catch (e) {}
+}, 3000);
 `;
 
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
@@ -1533,6 +1600,10 @@ document.querySelectorAll('.setbtn').forEach(function(b){
     + '.rd:last-child{border-bottom:0}.rl{flex:1 1 auto;color:#cbd5ea}.rv{color:var(--txt);font-weight:600}'
     + '.inf td{border-bottom:1px solid var(--line);padding:8px 10px;font-size:13px}.inf tr:last-child td{border-bottom:0}'
     + '.inf td:first-child{color:var(--muted);white-space:nowrap;padding-right:16px}'
+    + '.cmdstate{padding:10px 12px;border-radius:12px;margin-bottom:10px;font-size:13px;border:1px solid var(--line);background:var(--card2);line-height:1.5;word-break:break-word}'
+    + '.cmdstate.pending{color:#ffd47a;border-color:rgba(255,193,77,.4);background:rgba(255,193,77,.08)}'
+    + '.cmdstate.ok{color:#8bffcf;border-color:rgba(61,220,151,.38);background:rgba(61,220,151,.1)}'
+    + '.cmdstate.fail{color:#ff8f8f;border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.08)}'
     + '</style></head><body><div class="page">'
     + topbar('iot')
     + '<div class="devhead"><div><h1>' + esc(dev.name || dev.did) + '</h1>'
@@ -1552,7 +1623,9 @@ document.querySelectorAll('.setbtn').forEach(function(b){
     + '</tbody></table></div>'
     + '<div class="meta" style="margin-top:12px">' + esc(valsMeta) + '</div>'
     + '<h2>可控制项</h2>'
-    + '<div class="card pad">' + (ctlHtml.length ? ctlHtml.join('') : '<div class="meta">无（只读设备或不支持控制）</div>')
+    + '<div class="card pad">'
+    + ((dev.link === 'ble') ? '<div id="cmdstate" class="cmdstate' + (cs ? ' ' + cs.kind : '') + '"' + (cs ? '' : ' style="display:none"') + '>' + esc(cs ? cs.text : '') + '</div>' : '')
+    + (ctlHtml.length ? ctlHtml.join('') : '<div class="meta">无（只读设备或不支持控制）</div>')
     + (extraCtl.length ? '<details style="margin-top:8px"><summary class="meta" style="cursor:pointer">更多可写项（' + extraCtl.length + '）</summary>' + extraCtl.join('') + '</details>' : '')
     + '</div>'
     + '<div class="msg" id="m_dev"></div>'
@@ -1773,7 +1846,7 @@ const server = http.createServer((req, res) => {
       const r = await findMergedDevice(id);
       if (!r.dev) return send(404, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: 'device_not_found' }));
       const vals = await deviceValues(r.dev);
-      return send(200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, device: r.dev, values: vals.values, valuesMeta: { source: vals.source, errors: vals.errors } }));
+      return send(200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, device: r.dev, values: vals.values, valuesMeta: { source: vals.source, errors: vals.errors }, cmdState: cmdStateOf((r.g && r.g.ok && r.g.status) || {}) }));
     })().catch((e) => send(500, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: String((e && e.message) || e) })));
     return;
   }
@@ -1785,7 +1858,7 @@ const server = http.createServer((req, res) => {
       if (!r.dev) return send(404, 'text/html; charset=utf-8', deviceNotFoundPage(id));
       if (/humidifier/i.test(String(r.dev.model || '')) && r.g && r.g.ok) maybeRequestRefresh(r.g.status);
       const vals = await deviceValues(r.dev);
-      return send(200, 'text/html; charset=utf-8', deviceDetailPage(r.dev, vals));
+      return send(200, 'text/html; charset=utf-8', deviceDetailPage(r.dev, vals, (r.g && r.g.ok && r.g.status) || {}));
     })().catch((e) => send(500, 'text/html; charset=utf-8', '<pre>' + esc(String((e && e.message) || e)) + '</pre>'));
     return;
   }
@@ -1794,7 +1867,7 @@ const server = http.createServer((req, res) => {
       const g = arr[0], c = arr[1], x = arr[2], base = arr[3];
       if (!g.ok) return send(502, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: 'gateway_' + g.error }));
       const list = buildDevices(base, g.status || {}, false).map(forList);
-      return send(200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, now: Date.now(), gateway: g.status, conf: c.ok ? c.conf : null, gatewayConfError: c.ok ? undefined : c.error, xiaomi: x, devices: { source: base.source, checkedAt: base.checkedAt || null, devices: list } }));
+      return send(200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, now: Date.now(), gateway: g.status, cmdState: cmdStateOf(g.status || {}), conf: c.ok ? c.conf : null, gatewayConfError: c.ok ? undefined : c.error, xiaomi: x, devices: { source: base.source, checkedAt: base.checkedAt || null, devices: list } }));
     }).catch((e) => send(500, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: String((e && e.message) || e) })));
     return;
   }
