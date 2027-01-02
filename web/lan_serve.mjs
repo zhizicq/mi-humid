@@ -705,7 +705,12 @@ function parseKv(text) {
 function gwNum(v) { if (v === undefined || v === null || v === '') return undefined; const n = Number(v); return Number.isFinite(n) ? n : v; }
 
 let telnetChain = Promise.resolve();
-function telnetSession(commands, timeoutMs = 5000) {
+// 网关 telnet 熔断：失败后 10s 内直接返回 gateway_unreachable（避免每请求超时 + 队列堆积把网页拖死）
+let gwBreakerUntil = 0;
+const GW_BREAKER_MS = 10000;
+const GW_TELNET_TIMEOUT_MS = 1800;
+function telnetSession(commands, timeoutMs = GW_TELNET_TIMEOUT_MS) {
+  if (Date.now() < gwBreakerUntil) return Promise.resolve({ ok: false, error: 'gateway_unreachable' });
   return new Promise((resolve) => {
     let settled = false;
     let sock = null;
@@ -717,11 +722,14 @@ function telnetSession(commands, timeoutMs = 5000) {
       settled = true;
       clearTimeout(timer);
       try { sock && sock.destroy(); } catch { /* ignore */ }
+      if (ok) gwBreakerUntil = 0;
+      else if (payload === 'timeout' || payload === 'closed' || /^connect_error/.test(String(payload))) gwBreakerUntil = Date.now() + GW_BREAKER_MS;
       resolve(ok ? { ok: true, output: payload } : { ok: false, error: payload });
     };
     const timer = setTimeout(() => finish(false, 'timeout'), timeoutMs);
     if (!GW_USER) { return finish(false, 'no_gateway_credentials'); }
     try { sock = net.connect({ host: GW_HOST, port: GW_PORT }); } catch { return finish(false, 'connect_error'); }
+    try { sock.setTimeout(timeoutMs, () => finish(false, 'timeout')); } catch { /* ignore */ }
     sock.on('error', (e) => finish(false, 'connect_error:' + (e.code || e.message)));
     sock.on('close', () => { if (!settled) finish(false, 'closed'); });
     sock.on('data', (d) => {
@@ -1265,6 +1273,7 @@ table.dev a.devn:hover{color:#fff;text-decoration:underline}
 
 function panelPage(d) {
   const g = (d && d.g) || {};
+  const gwDown = !(g && g.ok);
   const st = (g && g.ok && g.status) || {};
   const cf = (d && d.c && d.c.ok && d.c.conf) || {};
   const x = (d && d.x) || {};
@@ -1272,6 +1281,10 @@ function panelPage(d) {
   const devs = Array.isArray(devSec.devices) ? devSec.devices : [];
   const initJson = JSON.stringify(devs).replace(/</g, '\\u003c');
   const nv = (v, dflt) => (v === undefined || v === null || v === '') ? String(dflt === undefined ? '' : dflt) : String(v);
+  const gwErrTxt = String((g && g.error) || 'telnet 失败');
+  const gwWarnMsg = (gwErrTxt === 'no_status' || gwErrTxt === 'gateway_no_status')
+    ? ('⚠ 网关在线，但读不到状态文件（humidctl.status）—— humidctl 可能未运行或刚重启，读数显示「—」，控制暂不可用。')
+    : ('⚠ 网关 ' + GW_HOST + ' 无法连接（离线 / 断电 / 换 IP）—— 状态为上次缓存，读数显示「—」；控制暂不可用。请检查网关电源 / 网络。');
   const tsTxt = st.ts ? new Date(Number(st.ts) * 1000).toLocaleString('zh-CN', { hour12: false }) : '';
   const warnNet = (x && x.ok === true) ? '' : '<div class="warnbox" id="warnnet">米家云端未登录/已过期（' + esc(String((x && (x.reason || x.note)) || 'no_session')) + '）—— 不影响本地控制：设备 token 存在即可在本地面板控制设备。 <a href="/iot_control/login">去登录 →</a></div>';
 
@@ -1283,6 +1296,7 @@ ${topbar('iot')}
 <div class="meta">每 8 秒自动刷新 · <a href="/iot_control">刷新</a> · 数据来源：网关 humidctl + 米家设备清单 + 控制矩阵</div>
 <div class="meta"><b>说明</b>：设备 token 存在 = 可控制本地设备（本地 tokens.json）；米家云端登录仅用于「在线状态更准 / 非本地设备」，未登录不影响面板。</div>
 ${warnNet}
+<div class="warnbox" id="warngw"${gwDown ? '' : ' style="display:none"'}>${esc(gwWarnMsg)}</div>
 
 <h2>网关实时状态</h2>
 <div class="tiles">
@@ -1391,7 +1405,9 @@ async function refresh(){
   try{
     var r=await fetch("/api/panel/status",{cache:"no-store"});
     var j=await r.json();
-    if(!j||j.ok===false)return;
+    var wg=$("warngw");
+    if(!j||j.ok===false){if(wg){wg.style.display="";wg.textContent="⚠ 网关不可达（"+((j&&j.error)||"network")+"）—— 状态/控制暂不可用；显示上次数据。"}return;}
+    if(wg)wg.style.display="none";
     var g=j.gateway||{};var c=j.conf||{};
     T("v_rh",D("rh",g.rh));T("v_temp",D("temp",g.temp));T("v_cur",D("cur",g.cur));T("v_plug",g.plug);T("v_rssi",D("rssi",g.rssi));
     T("v_auto",(g.auto_humidifier===undefined?"--":g.auto_humidifier)+" / "+(g.auto_plug===undefined?"--":g.auto_plug));
@@ -1464,6 +1480,7 @@ function loginPage(login, err) {
 
 function deviceDetailPage(dev, vals, st) {
   const stx = st || {};
+  const gwDown = (stx.ts === undefined);
   const vmap = (vals && vals.values) || {};
   const rec = Array.isArray(dev.recommended) ? dev.recommended : [];
   const all = [...(dev.writable || []), ...(dev.readonly || [])];
@@ -1606,6 +1623,7 @@ setInterval(async function(){
     + '.cmdstate.fail{color:#ff8f8f;border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.08)}'
     + '</style></head><body><div class="page">'
     + topbar('iot')
+    + (gwDown ? '<div class="warnbox">⚠ 网关 ' + esc(GW_HOST) + ' 状态不可用（无法连接，或 humidctl 未运行 / 刚重启）—— 读数显示「—」，控制暂不可用。</div>' : '')
     + '<div class="devhead"><div><h1>' + esc(dev.name || dev.did) + '</h1>'
     + '<div class="pills"><span class="pill ' + (dev.type === 'mijia' ? 'mj' : 'ble') + '">' + esc(dev.type === 'mijia' ? '米家设备' : '其他蓝牙设备') + '</span>'
     + '<span class="pill ' + (dev.link === 'ble' ? 'ble' : 'mj') + '">' + esc(dev.link === 'ble' ? '蓝牙 BLE' : 'WiFi') + '</span>'
@@ -1865,7 +1883,7 @@ const server = http.createServer((req, res) => {
   if (pathOnly === '/api/panel/status') {
     Promise.all([gwStatus(), gwConf(), checkXiaomiAuth(), readPanelDevices()]).then((arr) => {
       const g = arr[0], c = arr[1], x = arr[2], base = arr[3];
-      if (!g.ok) return send(502, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: 'gateway_' + g.error }));
+      if (!g.ok) { const ge = String(g.error || 'unreachable'); return send(502, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: (ge.startsWith('gateway_') ? ge : 'gateway_' + ge) })); }
       const list = buildDevices(base, g.status || {}, false).map(forList);
       return send(200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, now: Date.now(), gateway: g.status, cmdState: cmdStateOf(g.status || {}), conf: c.ok ? c.conf : null, gatewayConfError: c.ok ? undefined : c.error, xiaomi: x, devices: { source: base.source, checkedAt: base.checkedAt || null, devices: list } }));
     }).catch((e) => send(500, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: String((e && e.message) || e) })));
